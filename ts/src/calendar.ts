@@ -1,6 +1,7 @@
 /* 左サイドバーのカレンダー。記事がある日には件数を出し、日・月を押すと収集・AI判定をその日・その月の記事に絞る */
 import { store } from './store';
 import * as ui from './ui';
+import { ARTICLE_LIMIT } from './db';
 
 const DOW = ['日', '月', '火', '水', '木', '金', '土'];
 
@@ -62,4 +63,70 @@ export function bindCalendar(el: HTMLElement, current: () => string, onPick: (va
       onPick(v === current() ? '' : v);
     }
   });
+}
+
+/** カレンダーを、'YYYY-MM-DD' か 'YYYY-MM' の月に動かす（描き直しは次の renderCalendar で） */
+function showMonth(value: string): void {
+  const m = /^(\d{4})-(\d{2})/.exec(value);
+  if (!m) return;
+  year = Number(m[1]);
+  month = Number(m[2]) - 1;
+}
+
+// ---------- 記事の取得期間 ----------
+// 一度に読める記事は ARTICLE_LIMIT 件まで。古い記事は、期間を決めて読み直すと出る
+
+const shortDay = (day: string): string => day.slice(5).replace('-', '/').replace(/^0/, '').replace(/\/0/, '/');
+
+/** 取得期間の入力欄を作り、押されたときの動きを付ける。表示の更新は renderRange() */
+export function bindRange(el: HTMLElement): void {
+  el.innerHTML = `
+    <div class="fr-head">記事の取得期間</div>
+    <label class="fr-row"><span>開始</span><input type="date" name="from"></label>
+    <label class="fr-row"><span>終了</span><input type="date" name="to"></label>
+    <div class="fr-btns">
+      <button class="btn btn-sm btn-primary" data-fr="apply">読み込む</button>
+      <button class="btn btn-sm" data-fr="clear">最新に戻す</button>
+    </div>
+    <p class="fr-note"></p>`;
+  const input = (name: string): HTMLInputElement => el.querySelector<HTMLInputElement>(`input[name="${name}"]`)!;
+
+  el.addEventListener('click', async (e) => {
+    const b = e.target instanceof Element ? e.target.closest<HTMLButtonElement>('[data-fr]') : null;
+    if (!b) return;
+    const clear = b.dataset.fr === 'clear';
+    const from = clear ? '' : input('from').value;
+    const to = clear ? '' : input('to').value;
+    if (from && to && from > to) { ui.toast('開始日は終了日より前にしてください', 'warn'); return; }
+    if (!clear && !from && !to) { ui.toast('開始日か終了日を入れてください', 'warn'); return; }
+    el.querySelectorAll('button').forEach((x) => { x.disabled = true; });
+    try {
+      // 読み込んだ期間の月（終了日、無ければ開始日。最新に戻すなら今月）をカレンダーに出す
+      showMonth(to || from || ui.localDay(new Date()));
+      await store.setRange({ from, to });
+      ui.toast(clear ? '最新の記事を読み込みました' : `${store.state.items.length} 件の記事を読み込みました`);
+    } catch (err) {
+      ui.toast('読み込めませんでした: ' + (err instanceof Error ? err.message : String(err)), 'warn');
+    } finally {
+      el.querySelectorAll('button').forEach((x) => { x.disabled = false; });
+      renderRange(el);
+    }
+  });
+}
+
+/** 今の取得期間と件数を出す。入力中の欄は書き換えない */
+export function renderRange(el: HTMLElement): void {
+  const { from, to } = store.range;
+  for (const [name, v] of [['from', from], ['to', to]] as const) {
+    const box = el.querySelector<HTMLInputElement>(`input[name="${name}"]`);
+    if (box && document.activeElement !== box) box.value = v;
+  }
+  const note = el.querySelector<HTMLElement>('.fr-note');
+  if (!note) return;
+  const n = store.state.items.length;
+  const span = from || to ? `${from ? shortDay(from) : ''}〜${to ? shortDay(to) : ''}` : '最新';
+  note.classList.toggle('warn', store.capped);
+  note.textContent = store.capped
+    ? `${span} · 上限の ${ARTICLE_LIMIT} 件に達したため、これより古い記事は出ていません。期間を狭めてください`
+    : `${span} · ${n} 件を表示中`;
 }

@@ -6,7 +6,7 @@ import { auth, authMessage, configError, ROLE_LABEL, type Member } from './auth'
 import type { View } from './types';
 import { dashboard } from './views/dashboard';
 import { dateFilter, inbox, setDateFilter } from './views/inbox';
-import { bindCalendar, renderCalendar } from './calendar';
+import { bindCalendar, bindRange, renderCalendar, renderRange } from './calendar';
 import { delivery } from './views/delivery';
 import { personas } from './views/personas';
 import { products } from './views/products';
@@ -45,6 +45,7 @@ function renderShell(): void {
     </a>`;
 
   renderCalendar(ui.byId('calendar'), current === 'inbox' ? dateFilter() : '');
+  renderRange(ui.byId('fetch-range'));
 }
 
 function render(): void {
@@ -192,6 +193,9 @@ bindCalendar(ui.byId('calendar'), () => (current === 'inbox' ? dateFilter() : ''
   else render();
   window.scrollTo(0, 0);
 });
+
+// サイドバーの記事の取得期間: 期間を決めて読み直すと、上限より古い記事も出せる
+bindRange(ui.byId('fetch-range'));
 
 ui.byId('menu-btn').addEventListener('click', () => document.body.classList.toggle('nav-open'));
 ui.byId('scrim').addEventListener('click', () => document.body.classList.remove('nav-open'));

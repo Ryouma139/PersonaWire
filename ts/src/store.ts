@@ -3,7 +3,7 @@
  * 有料配信・Notion: まだサンプルデータ。localStorage に保存する（第3・第4段階で DB に移す）
  */
 import type { AppState, ClickStats, Delivery, Issue, Item, ItemStatus, Persona, PersonaId, SiteConfig, Verdict } from './types';
-import { db, dbMessage } from './db';
+import { db, dbMessage, type FetchRange } from './db';
 import { auth } from './auth';
 import * as ui from './ui';
 
@@ -116,11 +116,17 @@ function relink(): void {
     return (m && state.personas.find((p) => p.code === 'P' + m[1].padStart(2, '0'))?.id) || id;
   };
   for (const d of state.deliveries) d.persona = resolve(d.persona);
+  // 期間を絞ったときや上限で切れたときは、読んでいない記事も DB に残っているので外さない
+  if (range.from || range.to || capped) return;
   const ids = new Set(state.items.map((i) => i.id));
   for (const x of state.issues) x.itemIds = x.itemIds.filter((id) => ids.has(id));
 }
 
 const notify = (): void => listeners.forEach((l) => l());
+
+// 記事を読む期間（空 = 最新から）と、読んだ記事が上限に達したか
+let range: FetchRange = { from: '', to: '' };
+let capped = false;
 
 export const store = {
   get state(): AppState {
@@ -135,9 +141,23 @@ export const store = {
   subscribe(fn: () => void): void {
     listeners.push(fn);
   },
-  /** DB からペルソナ・記事・操作ログを読み直す */
+  /** 記事を読む期間 */
+  get range(): FetchRange {
+    return range;
+  },
+  /** 読んだ記事が上限（ARTICLE_LIMIT）に達したか。達していれば、期間内でも古い記事は読めていない */
+  get capped(): boolean {
+    return capped;
+  },
+  /** 記事を読む期間を変えて、読み直す */
+  async setRange(r: FetchRange): Promise<void> {
+    range = { ...r };
+    await store.reload();
+  },
+  /** DB からペルソナ・記事・操作ログを読み直す（記事は store.range の期間だけ） */
   async reload(): Promise<void> {
-    const { personas, items, products, clicks, revenues, activity, runs } = await db.loadAll();
+    const { personas, items, capped: c, products, clicks, revenues, activity, runs } = await db.loadAll(range);
+    capped = c;
     state.personas = personas;
     state.products = products;
     state.clicks = clicks;

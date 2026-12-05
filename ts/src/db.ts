@@ -196,11 +196,31 @@ export function dbMessage(e: unknown): string {
   return raw;
 }
 
+/** 記事を一度に読む最大数（Supabase が 1 回に返す行数の上限と同じ） */
+export const ARTICLE_LIMIT = 1000;
+
+/** 記事を読む期間（収集日時、日本時間の 'YYYY-MM-DD'）。空なら端を決めない */
+export interface FetchRange {
+  from: string;
+  to: string;
+}
+
+/** 'YYYY-MM-DD' のその日（ブラウザの時刻）の 0 時を ISO にする。add 日だけずらす */
+const dayStart = (day: string, add = 0): string => {
+  const d = new Date(`${day}T00:00:00`);
+  d.setDate(d.getDate() + add);
+  return d.toISOString();
+};
+
 export const db = {
-  async loadAll(): Promise<{ personas: Persona[]; items: Item[]; products: Product[]; clicks: ClickStats; revenues: Revenue[]; activity: Activity[]; runs: CollectRun[] }> {
+  /** range を渡すと、その期間に収集した記事だけを、新しい順に最大 ARTICLE_LIMIT 件読む。capped は上限に達したか */
+  async loadAll(range: FetchRange = { from: '', to: '' }): Promise<{ personas: Persona[]; items: Item[]; capped: boolean; products: Product[]; clicks: ClickStats; revenues: Revenue[]; activity: Activity[]; runs: CollectRun[] }> {
+    let articles = supabase.from('articles').select('*, article_persona_scores(persona_id, relevance_score, reasons), article_products(product_id)');
+    if (range.from) articles = articles.gte('collected_at', dayStart(range.from));
+    if (range.to) articles = articles.lt('collected_at', dayStart(range.to, 1));
     const [p, a, pr, c, ac, pc, dc, rv, l, r] = await Promise.all([
       supabase.from('personas').select('*').order('code'),
-      supabase.from('articles').select('*, article_persona_scores(persona_id, relevance_score, reasons), article_products(product_id)').order('collected_at', { ascending: false }),
+      articles.order('collected_at', { ascending: false }).limit(ARTICLE_LIMIT),
       supabase.from('products').select('*, product_personas(persona_id)').order('created_at', { ascending: false }),
       supabase.from('product_click_counts').select('*'),
       supabase.from('article_click_counts').select('*'),
@@ -215,6 +235,7 @@ export const db = {
     return {
       personas: (p.data as PersonaRow[]).map(toPersona),
       items: (a.data as unknown as ArticleRow[]).map(toItem),
+      capped: (a.data?.length ?? 0) >= ARTICLE_LIMIT,
       products: (pr.data as ProductRow[]).map((x) => toProduct(x, clicks.get(x.id))),
       clicks: {
         articles: (ac.data as ArticleClickRow[]).map((x) => ({ articleId: x.article_id, clicks30: x.clicks_30d, clicksTotal: x.clicks_total })),
