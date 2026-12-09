@@ -6,7 +6,9 @@ import { auth, authMessage, configError, ROLE_LABEL, type Member } from './auth'
 import type { View } from './types';
 import { dashboard } from './views/dashboard';
 import { dateFilter, inbox, setDateFilter } from './views/inbox';
-import { bindCalendar, bindRange, renderCalendar, renderRange } from './calendar';
+import { bindCalendar, bindRange, calendarMonth, renderCalendar, renderRange } from './calendar';
+import { revenueMonth, revenueTotal, setRevenueMonth } from './views/revenue';
+import { monthClicks, productsMonth, setProductsMonth } from './views/products';
 import { delivery } from './views/delivery';
 import { personas } from './views/personas';
 import { products } from './views/products';
@@ -44,7 +46,11 @@ function renderShell(): void {
       <span><strong>${ui.esc(label)}</strong><small>最終同期 ${ui.fmtDate(n.lastSync)}</small></span>
     </a>`;
 
-  renderCalendar(ui.byId('calendar'), current === 'inbox' ? dateFilter() : '');
+  // 売上の画面では、カレンダーの見出しにその月の売上を出し、月で絞る
+  // 商品・リンクの画面で月を選んでいるときは、見出しにその月のクリック数を出す
+  if (current === 'revenue') renderCalendar(ui.byId('calendar'), revenueMonth(), (ym) => ui.yen(revenueTotal(ym).total));
+  else if (current === 'products' && productsMonth()) renderCalendar(ui.byId('calendar'), productsMonth(), (ym) => { const n = monthClicks(ym); return n === undefined ? '…' : `${n} クリック`; });
+  else renderCalendar(ui.byId('calendar'), current === 'inbox' ? dateFilter() : '');
   renderRange(ui.byId('fetch-range'));
 }
 
@@ -185,13 +191,33 @@ window.addEventListener('hashchange', () => {
   document.body.classList.remove('nav-open');
 });
 
-// サイドバーのカレンダー: 日・月を選ぶと、収集・AI判定をその日・その月の記事に絞って開く
-bindCalendar(ui.byId('calendar'), () => (current === 'inbox' ? dateFilter() : ''), (value) => {
-  setDateFilter(value);
+// サイドバーのカレンダー: 日・月を選ぶと、収集・AI判定をその日・その月の記事に絞って開く。
+// 売上・商品の画面では、押した日・月の「月」で絞る。月を動かすと、売上の画面もその月に合わせて描き直す
+const calendarSelected = (): string => (current === 'inbox' ? dateFilter() : current === 'revenue' ? revenueMonth() : current === 'products' ? productsMonth() : '');
+bindCalendar(ui.byId('calendar'), calendarSelected, (value) => {
   document.body.classList.remove('nav-open');
+  if (current === 'revenue') {
+    const m = value.slice(0, 7);
+    setRevenueMonth(m === revenueMonth() ? '' : m);
+    return render();
+  }
+  if (current === 'products') {
+    const m = value.slice(0, 7);
+    setProductsMonth(m === productsMonth() ? '' : m);
+    return render();
+  }
+  setDateFilter(value);
   if (location.hash !== '#inbox') location.hash = '#inbox'; // 画面の切り替えで描き直される
   else render();
   window.scrollTo(0, 0);
+}, () => {
+  if (current === 'revenue') {
+    if (revenueMonth()) setRevenueMonth(calendarMonth());
+    render();
+  } else if (current === 'products' && productsMonth()) {
+    setProductsMonth(calendarMonth());
+    render();
+  } else renderShell();
 });
 
 // サイドバーの記事の取得期間: 期間を決めて読み直すと、上限より古い記事も出せる

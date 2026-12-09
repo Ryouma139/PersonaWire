@@ -518,3 +518,7 @@ input[type=checkbox] { accent-color: var(--accent); }
 /* 一覧の上の「10月28日の記事 ✕」 */
 .date-chip { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 600; background: var(--accent-soft); color: var(--accent); padding: 2px 4px 2px 10px; border-radius: 99px; }
 .date-chip .icon-btn { width: 20px; height: 20px; font-size: 11px; color: inherit; }
+
+/* 売上: カレンダーで選んだ月の行と、絞り込み中の表示 */
+.table tr.row-on td { background: var(--surface-2); }
+.filter-note { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text-2); margin: 0 0 8px; }

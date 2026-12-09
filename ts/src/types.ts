@@ -188,6 +188,16 @@ export interface Revenue {
   amount: number;
 }
 
+/** ある日・ある商品・記事・ペルソナの組み合わせのクリック数（月ごとの表示用） */
+export interface ClickDay {
+  /** 日本時間の YYYY-MM-DD */
+  day: string;
+  productId: string;
+  articleId: string | null;
+  personaId: string | null;
+  clicks: number;
+}
+
 /** クリックの集計（公開サイトで記録したもの。同じ人・同じ商品は 1 日 1 回） */
 export interface ClickStats {
   /** 記事ごと（記事ページの商品枠で押されたもの） */

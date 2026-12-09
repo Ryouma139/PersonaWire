@@ -3,7 +3,7 @@ import { store } from '../store';
 import { db, type ProductFields } from '../db';
 import { auth } from '../auth';
 import * as ui from '../ui';
-import type { Asp, ClickStats, PersonaId, Product, View } from '../types';
+import type { Asp, ClickDay, ClickStats, PersonaId, Product, View } from '../types';
 
 let personaFilter: PersonaId = '';
 
@@ -97,18 +97,89 @@ const CLICK_DAYS = 30;
 
 /** 日本時間の YYYY-MM-DD（k 日前） */
 const jstDay = (k: number): string => new Date(Date.now() + 9 * 3600e3 - k * 864e5).toISOString().slice(0, 10);
+const monthLabel = (m: string): string => `${m.slice(0, 4)}年${Number(m.slice(5))}月`;
 
-/** 日別のクリック数（直近 30 日。クリックが無い日も 0 で並べる） */
-function clickChart(daily: ClickStats['daily']): string {
-  const byDay = new Map(daily.map((d) => [d.day, d.clicks]));
-  const days = Array.from({ length: CLICK_DAYS }, (_, i) => jstDay(CLICK_DAYS - 1 - i)).map((day) => ({ day, n: byDay.get(day) ?? 0 }));
+// ---------- 月ごとの表示 ----------
+// サイドバーのカレンダーで月を押すと、クリックをその月の数にする（'' = 直近 30 日）。
+// 月の数は click_day_counts から、その月の分だけ読む（読んだ月は覚えておき、選び直すたびに読み直す）
+let picked = '';
+const monthRows = new Map<string, ClickDay[]>();
+let loadingMonth = '';
+
+export const productsMonth = (): string => picked;
+/** 読み込んだ月のクリック数の合計（まだ読んでいなければ undefined） */
+export const monthClicks = (ym: string): number | undefined => monthRows.get(ym)?.reduce((a, r) => a + r.clicks, 0);
+
+export function setProductsMonth(value: string): void {
+  picked = value;
+  if (!value) return;
+  loadingMonth = value;
+  db.loadMonthClicks(value)
+    .then((rows) => { monthRows.set(value, rows); })
+    .catch((e: unknown) => {
+      ui.toast('月のクリック数を読めませんでした（DB に click_day_counts が無い場合は、マイグレーションを実行してください）: ' + (e instanceof Error ? e.message : String(e)), 'warn');
+      if (picked === value) picked = '';
+    })
+    .finally(() => {
+      if (loadingMonth === value) loadingMonth = '';
+      store.update(() => {});
+    });
+}
+
+/** 表示する期間のクリック数。商品・記事・ペルソナごとの数と、グラフの日ごとの数 */
+interface Period {
+  /** 表の見出し（30日 / 11月） */
+  label: string;
+  /** KPI の説明（過去30日 / 2026年11月） */
+  title: string;
+  loading: boolean;
+  product: (id: string, pr: Product) => number;
+  article: Map<string, number>;
+  persona: (id: string | null, fallback: number) => number;
+  days: Array<{ day: string; n: number }>;
+}
+
+function period(s: typeof store.state): Period {
+  if (!picked) {
+    const byDay = new Map(s.clicks.daily.map((d) => [d.day, d.clicks]));
+    return {
+      label: `${CLICK_DAYS}日`, title: `過去${CLICK_DAYS}日`, loading: false,
+      product: (_id, pr) => pr.clicks30,
+      article: new Map(s.clicks.articles.map((a) => [a.articleId, a.clicks30])),
+      persona: (_id, fallback) => fallback,
+      days: Array.from({ length: CLICK_DAYS }, (_, i) => jstDay(CLICK_DAYS - 1 - i)).map((day) => ({ day, n: byDay.get(day) ?? 0 })),
+    };
+  }
+  const rows = monthRows.get(picked) ?? [];
+  const sum = (key: (r: ClickDay) => string | null): Map<string | null, number> => {
+    const m = new Map<string | null, number>();
+    for (const r of rows) m.set(key(r), (m.get(key(r)) ?? 0) + r.clicks);
+    return m;
+  };
+  const byProduct = sum((r) => r.productId), byPersona = sum((r) => r.personaId), byDay = sum((r) => r.day);
+  const article = new Map<string, number>();
+  for (const [k, n] of sum((r) => r.articleId)) if (k) article.set(k, n);
+  const [y, m] = picked.split('-').map(Number);
+  const last = new Date(y, m, 0).getDate();
+  return {
+    label: `${m}月`, title: monthLabel(picked), loading: loadingMonth === picked || !monthRows.has(picked),
+    product: (id) => byProduct.get(id) ?? 0,
+    article,
+    persona: (id) => byPersona.get(id) ?? 0,
+    days: Array.from({ length: last }, (_, i) => `${picked}-${String(i + 1).padStart(2, '0')}`).map((day) => ({ day, n: byDay.get(day) ?? 0 })),
+  };
+}
+
+/** 日別のクリック数（直近 30 日か、選んだ月。クリックが無い日も 0 で並べる） */
+function clickChart(p: Period): string {
+  const days = p.days;
   const W = 640, H = 180, P = 24;
   const max = Math.max(...days.map((d) => d.n), 5);
   const bw = (W - P * 2) / days.length;
   const y = (v: number): number => H - P - (v / max) * (H - P * 2);
   const label = (day: string): string => `${Number(day.slice(5, 7))}/${Number(day.slice(8))}`;
   return `
-    <svg viewBox="0 0 ${W} ${H}" class="chart" role="img" aria-label="直近${CLICK_DAYS}日のクリック数">
+    <svg viewBox="0 0 ${W} ${H}" class="chart" role="img" aria-label="${p.title}のクリック数">
       <line x1="${P}" x2="${W - P}" y1="${H - P}" y2="${H - P}" class="grid"/>
       ${days.map((d, i) => {
         const x = P + i * bw + bw * 0.15, w = bw * 0.7;
@@ -118,45 +189,45 @@ function clickChart(daily: ClickStats['daily']): string {
     </svg>`;
 }
 
-/** 記事別のクリック数（多い順に 10 件） */
-function articleRanking(articles: ClickStats['articles']): string {
+/** 記事別のクリック数（多い順に 10 件）。月を選んでいるときは、その月にクリックのあった記事だけ */
+function articleRanking(articles: ClickStats['articles'], p: Period): string {
   const site = store.state.site.url;
-  const rows = articles
-    .flatMap((a) => {
-      const it = store.item(a.articleId);
-      return it ? [{ ...a, it }] : [];
-    })
-    .sort((a, b) => b.clicks30 - a.clicks30 || b.clicksTotal - a.clicksTotal)
+  const totals = new Map(articles.map((a) => [a.articleId, a.clicksTotal]));
+  const ids = picked ? [...p.article.keys()] : articles.map((a) => a.articleId);
+  const rows = ids
+    .map((id) => ({ id, it: store.item(id), n: p.article.get(id) ?? 0, total: totals.get(id) ?? 0 }))
+    .filter((r) => r.it || picked) // 月を選んだときは、読み込み期間の外の記事も数だけ出す
+    .sort((a, b) => b.n - a.n || b.total - a.total)
     .slice(0, 10);
-  if (!rows.length) return '<p class="empty">記事ページの商品枠からのクリックは、まだありません</p>';
+  if (!rows.length) return `<p class="empty">${p.loading ? '読み込み中…' : picked ? `${p.title}の、記事ページの商品枠からのクリックはありません` : '記事ページの商品枠からのクリックは、まだありません'}</p>`;
   return `
     <table class="table">
-      <thead><tr><th>記事</th><th class="num">30日</th><th class="num">累計</th></tr></thead>
-      <tbody>${rows.map(({ it, clicks30, clicksTotal }) => {
-        const href = it.status === 'published' && site ? `${site}/a/${it.no}` : null;
-        return `<tr>
-          <td>${href ? `<a class="link" href="${ui.esc(href)}" target="_blank" rel="noopener">${ui.esc(it.title)}</a>` : ui.esc(it.title)}${it.status === 'published' ? '' : ' <small class="muted">（非公開）</small>'}</td>
-          <td class="num">${ui.num(clicks30)}</td><td class="num">${ui.num(clicksTotal)}</td>
-        </tr>`;
+      <thead><tr><th>記事</th><th class="num">${p.label}</th><th class="num">累計</th></tr></thead>
+      <tbody>${rows.map(({ it, n, total }) => {
+        const href = it && it.status === 'published' && site ? `${site}/a/${it.no}` : null;
+        const title = !it ? '<small class="muted">（記事の取得期間の外の記事）</small>'
+          : (href ? `<a class="link" href="${ui.esc(href)}" target="_blank" rel="noopener">${ui.esc(it.title)}</a>` : ui.esc(it.title)) + (it.status === 'published' ? '' : ' <small class="muted">（非公開）</small>');
+        return `<tr><td>${title}</td><td class="num">${ui.num(n)}</td><td class="num">${ui.num(total)}</td></tr>`;
       }).join('')}</tbody>
     </table>`;
 }
 
-/** ペルソナ別のクリック数（30 日の多い順。ペルソナの無い場所のクリックは最後） */
-function personaClicks(rows: ClickStats['personas']): string {
-  if (!rows.length) return '<p class="empty">クリックはまだありません</p>';
-  const sorted = [...rows].sort((a, b) => Number(a.personaId === null) - Number(b.personaId === null) || b.clicks30 - a.clicks30 || b.clicksTotal - a.clicksTotal);
-  const max = Math.max(...rows.map((r) => r.clicks30), 1);
+/** ペルソナ別のクリック数（期間の多い順。ペルソナの無い場所のクリックは最後） */
+function personaClicks(list: ClickStats['personas'], p: Period): string {
+  if (!list.length) return '<p class="empty">クリックはまだありません</p>';
+  const rows = list.map((r) => ({ ...r, n: p.persona(r.personaId, r.clicks30) }));
+  const sorted = rows.sort((a, b) => Number(a.personaId === null) - Number(b.personaId === null) || b.n - a.n || b.clicksTotal - a.clicksTotal);
+  const max = Math.max(...rows.map((r) => r.n), 1);
   return `
     <table class="table">
-      <thead><tr><th>ペルソナ</th><th></th><th class="num">30日</th><th class="num">累計</th></tr></thead>
+      <thead><tr><th>ペルソナ</th><th></th><th class="num">${p.label}</th><th class="num">累計</th></tr></thead>
       <tbody>${sorted.map((r) => {
-        const p = r.personaId ? store.persona(r.personaId) : undefined;
-        const who = r.personaId === null ? '<small class="muted">ペルソナなし（トップページなど）</small>' : p ? ui.personaChip(p, true) : '<small class="muted">削除・無効のペルソナ</small>';
+        const pe = r.personaId ? store.persona(r.personaId) : undefined;
+        const who = r.personaId === null ? '<small class="muted">ペルソナなし（トップページなど）</small>' : pe ? ui.personaChip(pe, true) : '<small class="muted">削除・無効のペルソナ</small>';
         return `<tr>
           <td>${who}</td>
-          <td style="width:40%"><span class="click-bar" style="width:${Math.round((r.clicks30 / max) * 100)}%"></span></td>
-          <td class="num">${ui.num(r.clicks30)}</td><td class="num">${ui.num(r.clicksTotal)}</td>
+          <td style="width:40%"><span class="click-bar" style="width:${Math.round((r.n / max) * 100)}%"></span></td>
+          <td class="num">${ui.num(r.n)}</td><td class="num">${ui.num(r.clicksTotal)}</td>
         </tr>`;
       }).join('')}</tbody>
     </table>`;
@@ -166,7 +237,8 @@ function render(root: HTMLElement): void {
   const s = store.state;
   const admin = auth.isAdmin();
   const list = s.products.filter((pr) => !personaFilter || !pr.personaIds.length || pr.personaIds.includes(personaFilter));
-  const clicks = list.reduce((a, p) => a + p.clicks30, 0);
+  const per = period(s);
+  const clicks = list.reduce((a, p) => a + per.product(p.id, p), 0);
   const clicksAll = list.reduce((a, p) => a + p.clicksTotal, 0);
   const cvs = list.reduce((a, p) => a + p.conversions, 0);
   const revenue = list.reduce((a, p) => a + p.revenue, 0);
@@ -176,25 +248,26 @@ function render(root: HTMLElement): void {
 
     <section class="kpis">
       <div class="kpi"><span>登録商品</span><strong>${list.length}</strong><small>掲載中 ${list.filter((p) => isLive(p)).length}</small></div>
-      <div class="kpi"><span>クリック</span><strong>${ui.num(clicks)}</strong><small>過去30日（累計 ${ui.num(clicksAll)}）</small></div>
+      <div class="kpi"><span>クリック</span><strong>${ui.num(clicks)}</strong><small>${per.loading ? '読み込み中…' : per.title}（累計 ${ui.num(clicksAll)}）</small></div>
       <div class="kpi"><span>成果</span><strong>${ui.num(cvs)}</strong><small>累計クリックの ${rate(cvs, clicksAll)}%</small></div>
       <div class="kpi"><span>報酬</span><strong>${ui.yen(revenue)}</strong><small>手入力の累計</small></div>
     </section>
 
+    ${picked ? `<p class="filter-note">クリックは${per.title}の数を表示中 <button class="btn btn-sm" data-act="all-months">直近${CLICK_DAYS}日に戻す</button></p>` : ''}
     <div class="grid-2">
       <section class="card">
-        <div class="card-head"><h2>日別のクリック（直近${CLICK_DAYS}日）</h2></div>
-        ${clickChart(s.clicks.daily)}
+        <div class="card-head"><h2>日別のクリック（${picked ? per.title : `直近${CLICK_DAYS}日`}）</h2></div>
+        ${clickChart(per)}
       </section>
       <section class="card table-card">
-        <div class="card-head"><h2>記事別のクリック</h2></div>
-        ${articleRanking(s.clicks.articles)}
+        <div class="card-head"><h2>記事別のクリック${picked ? `（${per.title}）` : ''}</h2></div>
+        ${articleRanking(s.clicks.articles, per)}
       </section>
     </div>
 
     <section class="card table-card">
-      <div class="card-head"><h2>ペルソナ別のクリック</h2></div>
-      ${personaClicks(s.clicks.personas)}
+      <div class="card-head"><h2>ペルソナ別のクリック${picked ? `（${per.title}）` : ''}</h2></div>
+      ${personaClicks(s.clicks.personas, per)}
     </section>
 
     <div class="tabs">
@@ -204,7 +277,7 @@ function render(root: HTMLElement): void {
 
     <section class="card table-card">
       <table class="table">
-        <thead><tr><th>商品</th><th>ペルソナ</th><th class="num">価格</th><th class="num">クリック<br><small>30日 / 累計</small></th><th class="num">成果 / 報酬</th><th>メール用リンク</th><th>有効</th><th></th></tr></thead>
+        <thead><tr><th>商品</th><th>ペルソナ</th><th class="num">価格</th><th class="num">クリック<br><small>${per.label} / 累計</small></th><th class="num">成果 / 報酬</th><th>メール用リンク</th><th>有効</th><th></th></tr></thead>
         <tbody>
           ${list.map((pr) => {
             const mail = mailLink(pr);
@@ -215,7 +288,7 @@ function render(root: HTMLElement): void {
                 ${href ? `<br><a class="link" href="${ui.esc(href)}" target="_blank" rel="noopener noreferrer">リンク先を確認 ↗</a>` : ''}</td>
               <td>${pr.personaIds.map((id) => ui.personaChip(store.persona(id))).join(' ') || '<small class="muted">すべて</small>'}</td>
               <td class="num">${pr.price ? ui.yen(pr.price) : '—'}</td>
-              <td class="num">${ui.num(pr.clicks30)} / ${ui.num(pr.clicksTotal)}</td>
+              <td class="num">${ui.num(per.product(pr.id, pr))} / ${ui.num(pr.clicksTotal)}</td>
               <td class="num">${ui.num(pr.conversions)} 件<br><small class="muted">${ui.yen(pr.revenue)}</small></td>
               <td>${mail ? `<button class="btn btn-sm" data-act="copy" data-id="${pr.id}" title="${ui.esc(mail)}">コピー</button>` : '<small class="muted">使用不可（Amazon）</small>'}</td>
               <td><label class="switch"><input type="checkbox" data-act="toggle" data-id="${pr.id}" ${pr.active ? 'checked' : ''} ${admin ? '' : 'disabled'}><span></span></label></td>
@@ -237,6 +310,7 @@ function render(root: HTMLElement): void {
     const pr = store.product(el.dataset.id);
     const act = el.dataset.act;
     if (act === 'new') edit();
+    else if (act === 'all-months') { picked = ''; store.update(() => {}); } // カレンダーの選択も外す
     else if (act === 'filter') { personaFilter = el.dataset.id ?? ''; render(root); }
     else if (act === 'edit' && pr) edit(pr);
     else if (act === 'copy' && pr) { const m = mailLink(pr); if (m) void ui.copy(m); }

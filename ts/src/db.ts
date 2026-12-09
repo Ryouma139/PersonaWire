@@ -1,6 +1,6 @@
 /* Persona Wire — Supabase の表との読み書き（ペルソナ・記事・スコア・商品・操作ログ） */
 import { supabase } from './auth';
-import type { Activity, Asp, ClickStats, CollectRun, Revenue, RevenueSource, Item, ItemStatus, NotionDbName, Persona, PersonaId, Product, SourceKind, Verdict } from './types';
+import type { Activity, Asp, ClickDay, ClickStats, CollectRun, Revenue, RevenueSource, Item, ItemStatus, NotionDbName, Persona, PersonaId, Product, SourceKind, Verdict } from './types';
 
 interface PersonaRow {
   id: string;
@@ -246,6 +246,23 @@ export const db = {
       activity: (l.data as unknown as LogRow[]).map(toActivity),
       runs: (r.data as RunRow[]).map(toRun),
     };
+  },
+
+  /** ある月（'YYYY-MM'）の、日ごと × 商品・記事・ペルソナごとのクリック数。1000 行ずつ、すべて読む */
+  async loadMonthClicks(ym: string): Promise<ClickDay[]> {
+    const [y, m] = ym.split('-').map(Number);
+    const next = m === 12 ? `${y + 1}-01-01` : `${y}-${String(m + 1).padStart(2, '0')}-01`;
+    const out: ClickDay[] = [];
+    for (let from = 0; ; from += 1000) {
+      const { data, error } = await supabase.from('click_day_counts').select('day, product_id, article_id, persona_id, clicks')
+        .gte('day', `${ym}-01`).lt('day', next)
+        .order('day').order('product_id').order('article_id').order('persona_id')
+        .range(from, from + 999);
+      if (error) throw error;
+      const rows = data as Array<{ day: string; product_id: string; article_id: string | null; persona_id: string | null; clicks: number }>;
+      out.push(...rows.map((r) => ({ day: r.day, productId: r.product_id, articleId: r.article_id, personaId: r.persona_id, clicks: r.clicks })));
+      if (rows.length < 1000) return out;
+    }
   },
 
   /** ある月の売上を、種類ごとにまとめて保存する（あれば上書き） */
