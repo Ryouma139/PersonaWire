@@ -66,9 +66,16 @@ export interface Text {
   contactLink: string;
   aboutHeading: string;
   aboutBody: string;
-  /** プライバシーポリシー・広告についての本文（HTML） */
-  privacyBody: (site: Site, amazon: string) => string;
+  /** プライバシーポリシー・広告についての本文（HTML）。ga は GA4 を使っているか */
+  privacyBody: (site: Site, amazon: string, ga: boolean) => string;
   adBody: (site: Site, amazon: string) => string;
+
+  /** GA4 の同意のバナー（同意を得てから読み込むサイトだけで出る）。consentText は HTML */
+  consentText: string;
+  consentAccept: string;
+  consentDecline: string;
+  /** フッターの、同意を選び直すリンク */
+  cookieSettings: string;
 
   notFoundTitle: string;
   notFoundBody: string;
@@ -128,9 +135,17 @@ export const ja: Text = {
   contactLink: 'お問い合わせはこちら',
   aboutHeading: 'このサイトについて',
   aboutBody: 'ニュースやSNSで話題の記事から、読者像（ペルソナ）ごとに役立つものを編集部が選び、ひとことを添えて紹介しています。記事の本文は掲載せず、要約の引用と出典元へのリンクを載せています。',
-  privacyBody: (_site, amazon) => `
+  privacyBody: (_site, amazon, ga) => `
     <h2>当サイトが記録する情報</h2>
-    <p>おすすめ商品のリンクが押されたときに、「どの商品が」「どのページのどの枠で」「いつ」押されたかを記録し、掲載内容の改善に使います。同じ方のクリックを重ねて数えないよう、IPアドレスとブラウザの種類から作った、元に戻せない値（日ごとに変わります）もあわせて記録します。IPアドレスそのもの、Cookie、端末の情報など、個人を特定できる情報は記録しません。</p>
+    <p>ページが表示されたとき、おすすめ商品のリンクが押されたときに、「どのページが」「どの商品が」「どのページのどの枠で」「いつ」表示・クリックされたかを記録し、掲載内容の改善に使います。同じ方を重ねて数えないよう、IPアドレスとブラウザの種類から作った、元に戻せない値（日ごとに変わります）もあわせて記録します。IPアドレスそのものや、端末の情報など、個人を特定できる情報は記録しません。この記録のために Cookie は使いません。</p>
+    ${ga ? `<h2>アクセス解析ツール（Google アナリティクス）</h2>
+    <p>当サイトは、利用状況を把握してサイトを改善するために、Google LLC が提供する「Google アナリティクス」を利用しています。Google アナリティクスは Cookie を使い、次の情報を Google LLC に送信します。</p>
+    <ul>
+      <li>送信する情報: 閲覧したページの URL とタイトル、参照元（どのページから来たか）、閲覧した日時、ブラウザ・端末の種類、IP アドレスから推定されるおおよその地域、Cookie に保存される識別子、商品リンクのクリック</li>
+      <li>送信先: Google LLC</li>
+      <li>利用目的: アクセスの集計と、掲載内容の改善（広告の配信には使いません）</li>
+    </ul>
+    <p>Google による情報の取り扱いは「<a href="https://policies.google.com/technologies/partner-sites?hl=ja" target="_blank" rel="noopener">Google のサービスを使用するサイトやアプリから収集した情報の Google による使用</a>」と「<a href="https://policies.google.com/privacy?hl=ja" target="_blank" rel="noopener">Google プライバシーポリシー</a>」をご覧ください。送信を止めたい場合は、「<a href="https://tools.google.com/dlpage/gaoptout?hl=ja" target="_blank" rel="noopener">Google アナリティクス オプトアウト アドオン</a>」を使うか、ブラウザの設定で Cookie を無効にしてください。</p>` : ''}
     <h2>アクセスの記録</h2>
     <p>当サイトは Cloudflare のサービスで配信しており、障害対応や不正なアクセスへの対策のため、Cloudflare がアクセスの記録を一時的に保持することがあります。</p>
     <h2>アフィリエイトプログラムについて</h2>
@@ -144,6 +159,10 @@ export const ja: Text = {
     <p>${amazon}</p>
     <p>記事の選定と編集部のひとことは、広告の有無にかかわらず編集部の判断で行っています。商品の価格や在庫などの最新の情報は、リンク先でご確認ください。</p>`,
 
+  consentText: '利用状況を把握してサイトを改善するために、Google アナリティクス（Cookie）を使ってもよいですか。詳しくは<a href="/privacy">プライバシーポリシー</a>をご覧ください。',
+  consentAccept: '同意する',
+  consentDecline: '同意しない',
+  cookieSettings: 'Cookie の設定',
   notFoundTitle: 'ページが見つかりません',
   notFoundBody: '記事が非公開になったか、URL が変わった可能性があります。',
   toTop: 'トップへ',

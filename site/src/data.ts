@@ -10,6 +10,8 @@ export interface Env {
   SITE_CODE: string;
   /** クリックを数えるための合言葉（Secret。DB の app_secrets の click_token と同じ値）。無いとクリックは数えない */
   CLICK_TOKEN?: string;
+  /** Google アナリティクス 4 の測定 ID（G-XXXXXXX）。空ならタグを出さない */
+  GA_MEASUREMENT_ID?: string;
 }
 
 /** サイトの設定（public_sites） */
@@ -73,6 +75,10 @@ export interface Ctx {
   t: Text;
   /** サイトごとの見た目（CSS の上書き） */
   theme: string;
+  /** GA4 の測定 ID（正しい形のときだけ。無ければ GA4 は使わない） */
+  ga: string | null;
+  /** GA4 を、訪問者の同意を得てから読み込むか（EU からの訪問者がいるサイト） */
+  consent: boolean;
 }
 
 const ARTICLE_COLS = 'no,kind,source_name,category,title,excerpt,url,editor_comment,collected_at,published_at,persona_handle,persona_code,persona_name,persona_color';
@@ -102,6 +108,17 @@ export function api(env: Env) {
     /** 記事に手で紐づけた商品の ID */
     articleProductIds: async (no: number) =>
       (await get<{ product_id: string }>(`public_article_products?select=product_id&${site}&article_no=eq.${no}`)).map((r) => r.product_id),
+
+    /** ページの表示を記録する（同じ人・同じページは 1 日 1 回。合言葉が合うときだけ DB が記録する） */
+    async recordPageView(page: string, articleNo: number | null, personaHandle: string | null, visitor: string): Promise<void> {
+      if (!env.CLICK_TOKEN) return;
+      const res = await fetch(`${env.SUPABASE_URL}/rest/v1/rpc/record_page_view`, {
+        method: 'POST',
+        headers: { ...headers, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ page, site: env.SITE_CODE, visitor, token: env.CLICK_TOKEN, article_no: articleNo, persona_handle: personaHandle }),
+      });
+      if (!res.ok) throw new Error(`Supabase ${res.status}: ${await res.text()}`);
+    },
 
     /**
      * クリックを記録し、このサイト用の転送先を返す（このサイトで掲載中でない商品なら null）。

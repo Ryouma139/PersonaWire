@@ -4,4 +4,5 @@ import { createSite } from '../../site/src/app';
 import { en } from './text';
 import { theme } from './theme';
 
-export default createSite({ text: en, theme });
+// EU などからの訪問者もいるので、GA4 は訪問者が同意してから読み込む
+export default createSite({ text: en, theme, consent: true });

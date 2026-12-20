@@ -7,16 +7,18 @@
  *   /products       おすすめ商品の一覧
  *   /about /privacy /ad   運営者情報・プライバシーポリシー・広告について
  *   POST /c         商品リンクのクリックを数える（ページの中のスクリプトから）
+ *   POST /v         ページの表示（PV）を数える（ページの中のスクリプトから。同じ人・同じページは 1 日 1 回）
  *   /go/<商品ID>    クリックを数えてからアフィリエイトリンクへ転送する。メールなどスクリプトが動かない場所用。
  *                   Amazon は規約上、転送やメールでの利用ができないので受け付けない
  *   /no-count       このブラウザのクリックを数えない（運営者の確認用。?off で元に戻す）
  *   /robots.txt /sitemap.xml
  * クリックは、同じ人・同じ商品なら 1 日 1 回だけ数える。ロボットと /no-count を開いたブラウザは数えない（visitorOf()）
+ * GA4 は、Worker の変数 GA_MEASUREMENT_ID があるときだけタグを出す。consent のサイトは、訪問者が同意してから読み込む
  * ロゴなどの画像は、各サイトの public/ から配信される（Worker より先に返る）
  * サイトの名前・言語・運営者情報は DB の sites（SITE_CODE の行）から読み、記事・商品もそのサイトの分だけを出す
  */
 import { api, type Api, type Ctx, type Env } from './data';
-import { CLICK_SCRIPT } from './html';
+import { CLICK_SCRIPT, GA_SCRIPT, gaId } from './html';
 import { aboutPage, adPage, articlePage, home, notFound, personaPage, privacyPage, productsPage } from './pages';
 import type { Text } from './text';
 
@@ -46,14 +48,14 @@ async function visitorOf(request: Request, env: Env): Promise<string | null> {
   return [...new Uint8Array(hash)].map((b) => b.toString(16).padStart(2, '0')).join('');
 }
 
-/** /no-count: このブラウザのクリックを数えない（?off で元に戻す）。運営者が確認用に使う */
+/** /no-count: このブラウザの PV とクリックを数えない（?off で元に戻す）。運営者が確認用に使う */
 function noCount(url: URL): Response {
   const off = url.searchParams.has('off');
   const cookie = off ? `${NO_COUNT_COOKIE}=; Max-Age=0; Path=/; Secure; HttpOnly; SameSite=Lax` : `${NO_COUNT_COOKIE}=1; Max-Age=31536000; Path=/; Secure; HttpOnly; SameSite=Lax`;
   const body = off
-    ? '<p>このブラウザのクリックを、また数えるようにしました。</p><p><a href="/no-count">数えないようにする</a></p>'
-    : '<p>このブラウザで、このサイトの商品リンクを押しても、クリック数に入れないようにしました（1 年間）。</p><p><a href="/no-count?off">元に戻す</a> · <a href="/">トップへ</a></p>';
-  return new Response(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>クリックの計測</title>${body}`, {
+    ? '<p>このブラウザのページの表示とクリックを、また数えるようにしました。</p><p><a href="/no-count">数えないようにする</a></p>'
+    : '<p>このブラウザで、このサイトのページを開いたり商品リンクを押したりしても、PV とクリック数に入れないようにしました（1 年間）。GA4 には別に数えられます。</p><p><a href="/no-count?off">元に戻す</a> · <a href="/">トップへ</a></p>';
+  return new Response(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>PV・クリックの計測</title>${body}`, {
     headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'Set-Cookie': cookie },
   });
 }
@@ -68,6 +70,22 @@ async function clickBeacon(request: Request, env: Env, db: Api, url: URL): Promi
   const articleNo = typeof b.a === 'number' && Number.isInteger(b.a) && b.a > 0 ? b.a : null;
   const handle = typeof b.h === 'string' && HANDLE.test(b.h) ? b.h : null;
   await db.recordClick(b.p, placement, articleNo, handle, await visitorOf(request, env));
+  return new Response(null, { status: 204 });
+}
+
+const PAGES = new Set(['home', 'persona', 'article', 'products', 'about', 'privacy', 'ad']);
+
+/** POST /v: ページの表示を数える。数えない表示（ロボット・自分たち・合言葉が無い）は、何もせずに 204 を返す */
+async function viewBeacon(request: Request, env: Env, db: Api, url: URL): Promise<Response> {
+  const origin = request.headers.get('Origin');
+  if (origin && origin !== url.origin) return new Response(null, { status: 403 });
+  const b = (await request.json().catch(() => null)) as { t?: unknown; a?: unknown; h?: unknown } | null;
+  if (!b || typeof b.t !== 'string' || !PAGES.has(b.t)) return new Response(null, { status: 400 });
+  const articleNo = typeof b.a === 'number' && Number.isInteger(b.a) && b.a > 0 ? b.a : null;
+  const handle = typeof b.h === 'string' && HANDLE.test(b.h) ? b.h : null;
+  if ((b.t === 'article' && !articleNo) || (b.t === 'persona' && !handle)) return new Response(null, { status: 400 });
+  const visitor = await visitorOf(request, env);
+  if (visitor) await db.recordPageView(b.t, articleNo, handle, visitor);
   return new Response(null, { status: 204 });
 }
 
@@ -97,40 +115,48 @@ async function sitemap(db: Api, url: URL): Promise<Response> {
 
 /**
  * すべての応答に付けるセキュリティヘッダー。
- * スクリプトは CLICK_SCRIPT だけを、そのハッシュで許す（記事や商品の文字にスクリプトが紛れ込んでも動かない）。
+ * スクリプトは CLICK_SCRIPT（と、GA4 を使うときは GA_SCRIPT）だけを、そのハッシュで許す（記事や商品の文字にスクリプトが紛れ込んでも動かない）。
+ * GA4 を使うときは、Google のタグの読み込みと、計測の送り先も許す。
  * 画像は商品画像が ASP のサーバーにあるので https なら許す。埋め込みは問い合わせの Google フォームだけ。
  * ほかのサイトにこのサイトを枠（iframe）で埋め込ませない
  */
-let headers: Promise<Record<string, string>> | undefined;
-function securityHeaders(): Promise<Record<string, string>> {
-  return (headers ??= crypto.subtle.digest('SHA-256', new TextEncoder().encode(CLICK_SCRIPT)).then((d) => {
-    const hash = btoa(String.fromCharCode(...new Uint8Array(d)));
-    const csp = [
-      "default-src 'self'",
-      `script-src 'sha256-${hash}'`,
-      "style-src 'self' 'unsafe-inline'",
-      "img-src 'self' https: data:",
-      'frame-src https://docs.google.com',
-      "connect-src 'self'",
-      "object-src 'none'",
-      "base-uri 'none'",
-      "form-action 'self'",
-      "frame-ancestors 'none'",
-    ].join('; ');
-    return {
-      'Content-Security-Policy': csp,
-      'X-Content-Type-Options': 'nosniff',
-      'X-Frame-Options': 'DENY',
-      'Referrer-Policy': 'strict-origin-when-cross-origin',
-      'Strict-Transport-Security': 'max-age=31536000',
-      'Permissions-Policy': 'camera=(), microphone=(), geolocation=(), payment=()',
-    };
-  }));
+const sha256 = async (text: string): Promise<string> =>
+  btoa(String.fromCharCode(...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)))));
+
+const headers = new Map<boolean, Promise<Record<string, string>>>();
+function securityHeaders(ga: boolean): Promise<Record<string, string>> {
+  let h = headers.get(ga);
+  if (!h) {
+    h = Promise.all([sha256(CLICK_SCRIPT), sha256(GA_SCRIPT)]).then(([click, tag]) => {
+      const csp = [
+        "default-src 'self'",
+        ga ? `script-src 'sha256-${click}' 'sha256-${tag}' https://*.googletagmanager.com` : `script-src 'sha256-${click}'`,
+        "style-src 'self' 'unsafe-inline'",
+        "img-src 'self' https: data:",
+        'frame-src https://docs.google.com',
+        ga ? "connect-src 'self' https://*.google-analytics.com https://*.analytics.google.com https://*.googletagmanager.com" : "connect-src 'self'",
+        "object-src 'none'",
+        "base-uri 'none'",
+        "form-action 'self'",
+        "frame-ancestors 'none'",
+      ].join('; ');
+      return {
+        'Content-Security-Policy': csp,
+        'X-Content-Type-Options': 'nosniff',
+        'X-Frame-Options': 'DENY',
+        'Referrer-Policy': 'strict-origin-when-cross-origin',
+        'Strict-Transport-Security': 'max-age=31536000',
+        'Permissions-Policy': 'camera=(), microphone=(), geolocation=(), payment=()',
+      };
+    });
+    headers.set(ga, h);
+  }
+  return h;
 }
 
-async function withSecurityHeaders(res: Response): Promise<Response> {
+async function withSecurityHeaders(res: Response, ga: boolean): Promise<Response> {
   const h = new Headers(res.headers);
-  for (const [k, v] of Object.entries(await securityHeaders())) h.set(k, v);
+  for (const [k, v] of Object.entries(await securityHeaders(ga))) h.set(k, v);
   return new Response(res.body, { status: res.status, statusText: res.statusText, headers: h });
 }
 
@@ -139,12 +165,14 @@ export interface SiteOptions {
   text: Text;
   /** 見た目の上書き（:root の色など）。共通の CSS のあとに入る */
   theme?: string;
+  /** GA4 を、訪問者が同意してから読み込む（EU からの訪問者がいるサイト）。既定は同意なしで読み込む */
+  consent?: boolean;
 }
 
 export function createSite(opts: SiteOptions): ExportedHandler<Env> {
   return {
     async fetch(request, env) {
-      return withSecurityHeaders(await handle(opts, request, env));
+      return withSecurityHeaders(await handle(opts, request, env), !!gaId(env.GA_MEASUREMENT_ID));
     },
   };
 }
@@ -156,6 +184,7 @@ async function handle(opts: SiteOptions, request: Request, env: Env): Promise<Re
   const t = opts.text;
   try {
     if (path === '/c') return request.method === 'POST' ? await clickBeacon(request, env, db, url) : new Response(null, { status: 405 });
+    if (path === '/v') return request.method === 'POST' ? await viewBeacon(request, env, db, url) : new Response(null, { status: 405 });
     if (request.method !== 'GET' && request.method !== 'HEAD') return new Response('Method Not Allowed', { status: 405 });
     if (path === '/robots.txt') return new Response(`User-agent: *\nDisallow: /go/\nDisallow: /no-count\nSitemap: ${url.origin}/sitemap.xml\n`, { headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
     if (path === '/sitemap.xml') return await sitemap(db, url);
@@ -168,7 +197,7 @@ async function handle(opts: SiteOptions, request: Request, env: Env): Promise<Re
 
     const site = await db.site();
     if (!site) throw new Error(`サイト ${env.SITE_CODE} が DB（sites）に無いか、無効です`);
-    const c: Ctx = { env, db, url, site, t, theme: opts.theme ?? '' };
+    const c: Ctx = { env, db, url, site, t, theme: opts.theme ?? '', ga: gaId(env.GA_MEASUREMENT_ID), consent: !!opts.consent };
 
     if (path === '/') return html(await home(c));
     if (path === '/products') return html(await productsPage(c));

@@ -87,14 +87,82 @@ export function productBox(c: Ctx, title: string, items: string[]): string {
   return `<section class="products"><h3>${esc(title)} <small>${esc(c.t.adLabel)}</small></h3>${cards.join('')}</section>`;
 }
 
-// 商品リンクのクリックを数える。ページを離れても届く sendBeacon を使う
+// ページの表示と、商品リンクのクリックを数える。ページを離れても届く sendBeacon を使う。
+// 表示は、ページの種類などを <body data-pv data-a data-h> から読む（先読み中のページは、実際に開かれてから数える）。
+// GA4 が動いているときは、クリックを GA4 のイベント（affiliate_click）としても送る
 export const CLICK_SCRIPT = `
-document.addEventListener('click', count); document.addEventListener('auxclick', count);
+(function () {
+var d = document.body.dataset;
+function send(path, data) { try { navigator.sendBeacon(path, new Blob([JSON.stringify(data)], { type: 'application/json' })); } catch (_) {} }
 function count(e) {
   var a = e.target.closest && e.target.closest('a[data-pid]'); if (!a) return;
-  var body = JSON.stringify({ p: a.dataset.pid, s: a.dataset.s, a: a.dataset.a ? Number(a.dataset.a) : null, h: a.dataset.h || null });
-  try { navigator.sendBeacon('/c', new Blob([body], { type: 'application/json' })); } catch (_) {}
-}`;
+  var no = a.dataset.a ? Number(a.dataset.a) : null, h = a.dataset.h || null;
+  send('/c', { p: a.dataset.pid, s: a.dataset.s, a: no, h: h });
+  if (window.gtag) window.gtag('event', 'affiliate_click', { product_id: a.dataset.pid, product_name: (a.querySelector('strong') || {}).textContent || '', placement: a.dataset.s, article_no: no ? String(no) : undefined, persona: h || undefined });
+}
+document.addEventListener('click', count); document.addEventListener('auxclick', count);
+function view() { if (d.pv) send('/v', { t: d.pv, a: d.a ? Number(d.a) : null, h: d.h || null }); }
+if (document.prerendering) document.addEventListener('prerenderingchange', view, { once: true }); else view();
+})();`;
+
+/**
+ * Google アナリティクス 4。測定 ID は、この <script> の data-id から読む（スクリプトの中身はサイトで変わらないので、CSP のハッシュで許せる）。
+ * data-ask="1" のサイトは、訪問者が「同意する」を押すまで GA4 を読み込まない（Cookie も置かない）。選んだ結果はこのブラウザに残し、
+ * フッターの「Cookie の設定」から選び直せる。同意を取り消したら、GA4 の Cookie（_ga…）を消す。
+ * ページの種類・記事番号・ペルソナを、GA4 のカスタムディメンション（page_type / article_no / persona）として送る
+ */
+export const GA_SCRIPT = `
+(function () {
+var s = document.currentScript, id = s.dataset.id, ask = s.dataset.ask === '1', d = document.body.dataset;
+var KEY = 'pw_analytics', box = document.getElementById('consent'), loaded = false;
+window.dataLayer = window.dataLayer || [];
+window.gtag = function () { window.dataLayer.push(arguments); };
+gtag('consent', 'default', { analytics_storage: ask ? 'denied' : 'granted', ad_storage: 'denied', ad_user_data: 'denied', ad_personalization: 'denied' });
+function load() {
+  if (loaded) return; loaded = true;
+  gtag('consent', 'update', { analytics_storage: 'granted' });
+  gtag('js', new Date());
+  gtag('config', id, { page_type: d.pv || 'other', article_no: d.a || undefined, persona: d.h || undefined });
+  var g = document.createElement('script'); g.async = true; g.src = 'https://www.googletagmanager.com/gtag/js?id=' + encodeURIComponent(id); document.head.appendChild(g);
+}
+if (!ask) { load(); return; }
+function get() { try { return localStorage.getItem(KEY); } catch (_) { return null; } }
+function put(v) { try { localStorage.setItem(KEY, v); } catch (_) {} }
+function clearCookies() {
+  document.cookie.split(/;\\s*/).forEach(function (c) {
+    var name = c.split('=')[0]; if (name.indexOf('_ga') !== 0) return;
+    var host = location.hostname.split('.');
+    for (var i = 0; i < host.length - 1; i++) document.cookie = name + '=; Max-Age=0; Path=/; Domain=.' + host.slice(i).join('.');
+    document.cookie = name + '=; Max-Age=0; Path=/';
+  });
+}
+var choice = get();
+if (choice === 'granted') load(); else if (choice !== 'denied' && box) box.hidden = false;
+document.addEventListener('click', function (e) {
+  var b = e.target.closest && e.target.closest('[data-consent]'); if (!b) return;
+  var v = b.dataset.consent;
+  if (v === 'settings') { e.preventDefault(); if (box) box.hidden = false; return; }
+  put(v); if (box) box.hidden = true;
+  if (v === 'granted') load();
+  else { if (loaded) gtag('consent', 'update', { analytics_storage: 'denied' }); clearCookies(); }
+});
+})();`;
+
+/** GA4 の測定 ID の形（G-XXXXXXX）。違う値が入っていたら GA4 は使わない */
+export const gaId = (v: string | undefined): string | null => (v && /^G-[A-Z0-9]{4,20}$/.test(v.trim()) ? v.trim() : null);
+
+/** PV を数えるための、ページの種類など（<body> の data-*）。404 など noindex のページは数えない */
+function pvAttrs(c: Ctx, o: PageOpts): string {
+  if (o.noindex) return '';
+  const path = c.url.pathname.replace(/\/+$/, '') || '/';
+  const fixed: Record<string, string> = { '/': 'home', '/products': 'products', '/about': 'about', '/privacy': 'privacy', '/ad': 'ad' };
+  const h = o.activeHandle ? ` data-h="${esc(o.activeHandle)}"` : '';
+  if (fixed[path]) return ` data-pv="${fixed[path]}"`;
+  if (path.startsWith('/p/')) return ` data-pv="persona"${h}`;
+  const m = /^\/a\/(\d+)$/.exec(path);
+  if (m) return ` data-pv="article" data-a="${m[1]}"${h}`;
+  return '';
+}
 
 const CSS = `
 :root { --bg:#f7f6f2; --surface:#fff; --text:#1d1d1f; --text-2:#5f6368; --border:#e3e1da; --accent:#0f8f86; --navy:#13294b; }
@@ -155,6 +223,12 @@ blockquote.quote { margin:0 0 6px; padding:12px 16px; background:#efede6; border
 footer.site { border-top:1px solid var(--border); background:var(--surface); font-size:12px; color:var(--text-2); padding:20px 0 28px; }
 footer.site nav { display:flex; flex-wrap:wrap; gap:6px 16px; margin-bottom:8px; }
 footer.site p { margin:4px 0; }
+.consent { position:fixed; left:16px; right:16px; bottom:16px; z-index:10; max-width:560px; margin:0 auto; background:var(--surface); border:1px solid var(--border); border-radius:10px; box-shadow:0 6px 24px rgba(0,0,0,.15); padding:14px 16px; font-size:13px; }
+.consent[hidden] { display:none; }
+.consent p { margin:0 0 10px; }
+.consent .row { display:flex; gap:8px; flex-wrap:wrap; }
+.consent button { font:inherit; font-weight:700; border-radius:8px; padding:8px 16px; cursor:pointer; border:1px solid var(--navy); background:var(--surface); color:var(--navy); }
+.consent button.yes { background:var(--navy); color:#fff; }
 @media (max-width: 820px) {
   .layout { grid-template-columns:minmax(0,1fr); }
   .hero h1, article.full h1 { font-size:20px; }
@@ -198,7 +272,7 @@ ${o.noindex ? '<meta name="robots" content="noindex">' : ''}
 <link rel="apple-touch-icon" href="/logo.png">
 <style>:root { --font:${t.font}; }${CSS}${c.theme}</style>
 </head>
-<body>
+<body${pvAttrs(c, o)}>
 <div class="notice">${t.notice}</div>
 <header class="site"><div class="wrap">
   <div class="head"><a href="/"><img src="/logo.png" alt=""></a><a href="/"><strong>${esc(site.name)}</strong><small>${esc(site.tagline)}</small></a></div>
@@ -210,12 +284,17 @@ ${o.noindex ? '<meta name="robots" content="noindex">' : ''}
 </div></header>
 <main class="wrap">${body}</main>
 <footer class="site"><div class="wrap">
-  <nav><a href="/products">${esc(t.products)}</a><a href="/about">${esc(t.about)}</a><a href="/privacy">${esc(t.privacy)}</a><a href="/ad">${esc(t.ad)}</a></nav>
+  <nav><a href="/products">${esc(t.products)}</a><a href="/about">${esc(t.about)}</a><a href="/privacy">${esc(t.privacy)}</a><a href="/ad">${esc(t.ad)}</a>${c.ga && c.consent ? `<a href="/privacy" data-consent="settings">${esc(t.cookieSettings)}</a>` : ''}</nav>
   <p>${amazonStatement(c)}</p>
   <p>${esc(t.sourceRights)}</p>
   <p>© ${esc(site.name)}</p>
 </div></footer>
+${c.ga && c.consent ? `<div class="consent" id="consent" role="dialog" aria-label="${esc(t.cookieSettings)}" hidden>
+  <p>${t.consentText}</p>
+  <div class="row"><button class="yes" data-consent="granted">${esc(t.consentAccept)}</button><button data-consent="denied">${esc(t.consentDecline)}</button></div>
+</div>` : ''}
 <script>${CLICK_SCRIPT}</script>
+${c.ga ? `<script data-id="${esc(c.ga)}"${c.consent ? ' data-ask="1"' : ''}>${GA_SCRIPT}</script>` : ''}
 </body>
 </html>`;
 }

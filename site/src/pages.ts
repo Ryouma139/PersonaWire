@@ -161,7 +161,7 @@ export async function aboutPage(c: Ctx): Promise<string> {
 }
 
 export async function privacyPage(c: Ctx): Promise<string> {
-  return prose(c, await c.db.personas(), c.t.privacy, c.t.privacyBody(c.site, amazonStatement(c)));
+  return prose(c, await c.db.personas(), c.t.privacy, c.t.privacyBody(c.site, amazonStatement(c), !!c.ga));
 }
 
 export async function adPage(c: Ctx): Promise<string> {

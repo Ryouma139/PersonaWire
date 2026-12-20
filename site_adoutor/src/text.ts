@@ -54,9 +54,12 @@ export const en: Text = {
   contactLink: 'Contact us',
   aboutHeading: 'About this site',
   aboutBody: 'We pick useful stories and videos about traveling in Japan — outdoors, food and culture — and add a short note from our editors. We don’t republish full articles; we quote a short summary and link to the original source.',
-  privacyBody: () => `
+  privacyBody: (_site, _amazon, ga) => `
     <h2>What we record</h2>
-    <p>When a recommended link is clicked, we record which item was clicked, on which page and section, and when. We use this only to improve our recommendations. So that repeat clicks are not counted twice, we also store a one-way value derived from your IP address and browser type, which changes every day and cannot be turned back into your IP address. We do not record IP addresses themselves, cookies, device information or anything else that identifies you.</p>
+    <p>When a page is viewed or a recommended link is clicked, we record which page or item it was, on which page and section, and when. We use this only to improve the site and our recommendations. So that repeat views and clicks are not counted twice, we also store a one-way value derived from your IP address and browser type, which changes every day and cannot be turned back into your IP address. We do not record IP addresses themselves, device information or anything else that identifies you, and we do not use cookies for this.</p>
+    ${ga ? `<h2>Analytics (Google Analytics)</h2>
+    <p>Only if you choose “Accept”, we use Google Analytics, a service provided by Google LLC, to understand how visitors use this site. Google Analytics sets cookies and sends Google information such as the pages you view, the page you came from, the time of your visit, your browser and device type, an approximate location derived from your IP address, a cookie identifier, and clicks on recommended links. We use it only to measure and improve this site, never for advertising. The legal basis is your consent.</p>
+    <p>Until you accept, Google Analytics is not loaded and no analytics cookies are set. You can change your choice at any time in <a href="/privacy" data-consent="settings">Cookie settings</a>; if you withdraw consent, we stop loading Google Analytics and remove its cookies. For how Google uses this information, see <a href="https://policies.google.com/technologies/partner-sites" target="_blank" rel="noopener">How Google uses information from sites or apps that use our services</a> and the <a href="https://policies.google.com/privacy" target="_blank" rel="noopener">Google Privacy Policy</a>.</p>` : ''}
     <h2>Server logs</h2>
     <p>This site is served by Cloudflare. Cloudflare may keep access logs for a short time for troubleshooting and security.</p>
     <h2>Affiliate partners</h2>
@@ -68,6 +71,10 @@ export const en: Text = {
     <p>${amazon}</p>
     <p>Our editors choose the stories and write their notes independently, whether or not a recommendation earns us a commission. Please check the latest prices and availability on the linked site.</p>`,
 
+  consentText: 'We’d like to use Google Analytics (cookies) to understand how visitors use this site and improve it. It is off unless you accept. See our <a href="/privacy">Privacy Policy</a>.',
+  consentAccept: 'Accept',
+  consentDecline: 'Decline',
+  cookieSettings: 'Cookie settings',
   notFoundTitle: 'Page not found',
   notFoundBody: 'The story may have been unpublished, or the URL may have changed.',
   toTop: 'Back to home',
