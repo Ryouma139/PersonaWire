@@ -116,6 +116,10 @@ export function api(env: Env) {
     searchArticles: (words: string[], limit = 50) =>
       get<Article>(`public_articles?select=${ARTICLE_COLS}&${site}${words.map((w) => `&editor_comment=ilike.${encodeURIComponent(`*${w}*`)}`).join('')}&order=published_at.desc&limit=${limit}`),
 
+    /** よく検索されている言葉（直近 30 日。記事が見つかり、2 人以上が検索したものだけ）。検索された回数の多い順 */
+    popularKeywords: async (limit = 10) =>
+      (await get<{ keyword: string }>(`public_search_keywords?select=keyword&${site}&order=searches.desc,keyword&limit=${limit}`)).map((r) => r.keyword),
+
     /** 検索したキーワードを記録する（同じ人・同じキーワードは 1 日 1 回。合言葉が合うときだけ DB が記録する） */
     async recordSearch(keyword: string, resultCount: number, visitor: string): Promise<void> {
       if (!env.CLICK_TOKEN) return;

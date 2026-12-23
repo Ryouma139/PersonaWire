@@ -43,6 +43,10 @@ export interface Text {
   /** 見つかった数。more は上限まで見つかった（もっとある）とき */
   searchCount: (n: number, more: boolean) => string;
   noSearchResults: string;
+  /** 検索ページの右の枠: よく検索されている言葉（全体）・この読者の最近の検索（ブラウザの中だけ） */
+  popularSearches: string;
+  recentSearches: string;
+  clearRecentSearches: string;
 
   articlePicks: string;
   /** 記事ページの下の、ほかの記事の見出し */
@@ -125,6 +129,9 @@ export const ja: Text = {
   searchTitle: (k) => `「${k}」の検索結果`,
   searchCount: (n, more) => (n ? `編集部のひとことに含む記事が ${n} 件${more ? '以上' : ''}見つかりました。` : ''),
   noSearchResults: '見つかりませんでした。言葉を短くするか、別の言葉でお試しください。',
+  popularSearches: 'よく検索されている言葉',
+  recentSearches: '最近の検索',
+  clearRecentSearches: '履歴を消す',
 
   articlePicks: 'この記事に関連するおすすめ',
   relatedArticles: 'あわせて読みたい',
@@ -157,7 +164,7 @@ export const ja: Text = {
   privacyBody: (_site, amazon, ga) => `
     <h2>当サイトが記録する情報</h2>
     <p>ページが表示されたとき、おすすめ商品のリンクが押されたときに、「どのページが」「どの商品が」「どのページのどの枠で」「いつ」表示・クリックされたかを記録し、掲載内容の改善に使います。同じ方を重ねて数えないよう、IPアドレスとブラウザの種類から作った、元に戻せない値（日ごとに変わります）もあわせて記録します。IPアドレスそのものや、端末の情報など、個人を特定できる情報は記録しません。この記録のために Cookie は使いません。</p>
-    <p>サイト内の検索で入力されたキーワードも、同じ方法（元に戻せない値とあわせて）で記録し、記事選びの参考にします。検索欄には個人情報を入力しないでください。</p>
+    <p>サイト内の検索で入力されたキーワードも、同じ方法（元に戻せない値とあわせて）で記録し、記事選びの参考にします。検索欄には個人情報を入力しないでください。記事が見つかり、複数の方が検索した言葉は、「よく検索されている言葉」として検索ページに表示することがあります。「最近の検索」の履歴は、お使いのブラウザの中だけに保存され、当サイトには送られません。</p>
     ${ga ? `<h2>アクセス解析ツール（Google アナリティクス）</h2>
     <p>当サイトは、利用状況を把握してサイトを改善するために、Google LLC が提供する「Google アナリティクス」を利用しています。Google アナリティクスは Cookie を使い、次の情報を Google LLC に送信します。</p>
     <ul>

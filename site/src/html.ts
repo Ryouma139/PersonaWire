@@ -101,6 +101,21 @@ function count(e) {
   if (window.gtag) window.gtag('event', 'affiliate_click', { product_id: a.dataset.pid, product_name: (a.querySelector('strong') || {}).textContent || '', placement: a.dataset.s, article_no: no ? String(no) : undefined, persona: h || undefined });
 }
 document.addEventListener('click', count); document.addEventListener('auxclick', count);
+// 検索ページ: 検索した言葉をこのブラウザだけに残し（最大 10 件）、#recent-searches に並べる。サーバーには送らない
+var box = document.getElementById('recent-searches'), KEY = 'pw_searches';
+if (box) {
+  var list = []; try { list = JSON.parse(localStorage.getItem(KEY) || '[]'); } catch (_) {}
+  if (!Array.isArray(list)) list = [];
+  var input = document.querySelector('form.search input[name=q]'), q = input ? input.value.replace(/\\s+/g, ' ').trim().toLowerCase() : '';
+  if (q) { list = [q].concat(list.filter(function (k) { return k !== q; })).slice(0, 10); try { localStorage.setItem(KEY, JSON.stringify(list)); } catch (_) {} }
+  var chips = box.querySelector('.chips');
+  list.forEach(function (k) {
+    if (typeof k !== 'string') return;
+    var a = document.createElement('a'); a.href = '/search?q=' + encodeURIComponent(k); a.textContent = k; if (k === q) a.className = 'on'; chips.appendChild(a);
+  });
+  if (chips.children.length) box.hidden = false;
+  box.querySelector('[data-clear-searches]').addEventListener('click', function () { try { localStorage.removeItem(KEY); } catch (_) {} box.hidden = true; });
+}
 function view() { if (d.pv) send('/v', { t: d.pv, a: d.a ? Number(d.a) : null, h: d.h || null }); }
 if (document.prerendering) document.addEventListener('prerenderingchange', view, { once: true }); else view();
 })();`;
@@ -207,6 +222,14 @@ nav.months a { font-size:12px; padding:3px 10px; }
 .comment { margin:0; white-space:pre-line; overflow-wrap:anywhere; }
 .products h3 { font-size:14px; margin:0 0 10px; }
 .products h3 small { font-size:11px; color:var(--text-2); font-weight:400; border:1px solid var(--border); border-radius:4px; padding:0 4px; margin-left:4px; }
+.keywords { background:var(--surface); border:1px solid var(--border); border-radius:10px; padding:14px; margin-bottom:14px; }
+.keywords[hidden] { display:none; }
+.keywords h3 { font-size:14px; margin:0 0 10px; }
+.chips { display:flex; flex-wrap:wrap; gap:6px; }
+.chips a { text-decoration:none; font-size:13px; padding:3px 10px; border-radius:99px; border:1px solid var(--border); background:var(--bg); overflow-wrap:anywhere; }
+.chips a:hover { border-color:var(--accent); }
+.chips a.on { background:var(--navy); color:#fff; border-color:var(--navy); }
+.keywords .clear { margin-top:10px; font:inherit; font-size:12px; color:var(--text-2); background:none; border:0; padding:0; cursor:pointer; text-decoration:underline; }
 .product { position:relative; display:block; text-decoration:none; background:var(--surface); border:1px solid var(--border); border-radius:10px; padding:14px; margin-bottom:10px; }
 .product:hover { border-color:var(--accent); }
 .product img { display:block; width:100%; max-height:160px; object-fit:contain; margin-bottom:8px; }

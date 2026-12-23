@@ -187,8 +187,12 @@ export const searchWords = (keyword: string): string[] =>
 
 export async function searchPage(c: Ctx, keyword: string): Promise<{ html: string; count: number }> {
   const words = searchWords(keyword);
-  const [personas, articles, products] = await Promise.all([
+
+
+  const [personas, articles, products, popular] = await Promise.all([
     c.db.personas(), words.length ? c.db.searchArticles(words, SEARCH_MAX) : Promise.resolve([]), c.db.products(),
+    // 集計のビューが無い（migration 前）などで読めなくても、検索結果は出す
+    c.db.popularKeywords().catch((e) => { console.error('public_search_keywords', e instanceof Error ? e.message : e); return [] as string[]; }),
   ]);
   const side = pickProducts(products, undefined, 3).map((p) => productCard(c, p, 'side'));
   const title = keyword ? c.t.searchTitle(keyword) : c.t.search;
@@ -196,7 +200,25 @@ export async function searchPage(c: Ctx, keyword: string): Promise<{ html: strin
     <section class="hero"><h1>${esc(title)}</h1><p>${esc(keyword ? c.t.searchCount(articles.length, articles.length >= SEARCH_MAX) : c.t.searchLead)}</p></section>
     <div class="layout">
       <div>${articles.map((a) => articleCard(c, a)).join('') || (keyword ? `<p class="empty">${esc(c.t.noSearchResults)}</p>` : '')}</div>
-      <aside>${productBox(c, c.t.homePicks, side)}</aside>
+      <aside>${keywordBox(c, popular, keyword)}${recentBox(c)}${productBox(c, c.t.homePicks, side)}</aside>
     </div>`);
   return { html, count: words.length ? articles.length : 0 };
+}
+
+const keywordLink = (k: string, current: string): string =>
+  `<a href="/search?q=${encodeURIComponent(k)}"${k === current.toLowerCase() ? ' class="on"' : ''}>${esc(k)}</a>`;
+
+/** よく検索されている言葉（DB の集計）。無ければ枠ごと出さない */
+function keywordBox(c: Ctx, keywords: string[], current: string): string {
+  if (!keywords.length) return '';
+  return `<section class="keywords"><h3>${esc(c.t.popularSearches)}</h3><div class="chips">${keywords.map((k) => keywordLink(k, current)).join('')}</div></section>`;
+}
+
+/**
+ * この読者の最近の検索。履歴はブラウザの中（localStorage）だけにあり、CLICK_SCRIPT が中身を入れて表示する。
+ * スクリプトが動かないとき・履歴が無いときは出ない（hidden のまま）
+ */
+function recentBox(c: Ctx): string {
+  return `<section class="keywords" id="recent-searches" hidden><h3>${esc(c.t.recentSearches)}</h3><div class="chips"></div>
+    <button type="button" class="clear" data-clear-searches>${esc(c.t.clearRecentSearches)}</button></section>`;
 }
