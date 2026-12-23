@@ -92,8 +92,7 @@ export async function articlePage(c: Ctx, no: number): Promise<string | null> {
   const cards = chosen.map((p) => productCard(c, p, 'article', { articleNo: a.no, personaHandle: handle }));
 
   return layout(c, { title: a.title, description: a.editor_comment, canonical: `${c.url.origin}/a/${a.no}`, personas, activeHandle: handle, ogType: 'article' }, `
-    <div class="layout">
-      <div>
+    <div class="layout detail">
       <article class="full">
         <div class="meta">
           ${a.persona_name ? `<a class="persona" href="/p/${esc(a.persona_handle)}" style="--c:${esc(a.persona_color)}">${esc(a.persona_name)}</a>` : ''}
@@ -106,7 +105,6 @@ export async function articlePage(c: Ctx, no: number): Promise<string | null> {
         ${href ? `<p><a class="btn" href="${esc(href)}" target="_blank" rel="noopener">${esc(c.t.readOriginal)} ↗</a></p>` : ''}
       </article>
       ${related.length ? `<section class="related"><h2 class="cat">${esc(c.t.relatedArticles)}</h2>${related.map((x) => articleCard(c, x)).join('')}</section>` : ''}
-      </div>
       <aside>${productBox(c, c.t.articlePicks, cards)}</aside>
     </div>`);
 }
@@ -172,4 +170,33 @@ export async function notFound(c: Ctx): Promise<string> {
   const personas = await c.db.personas().catch(() => []);
   return layout(c, { title: c.t.notFoundTitle, canonical: c.url.origin + c.url.pathname, personas, noindex: true },
     `<div class="prose" style="padding:32px 0 48px"><h1>${esc(c.t.notFoundTitle)}</h1><p>${esc(c.t.notFoundBody)}</p><p><a class="btn" href="/">${esc(c.t.toTop)}</a></p></div>`);
+}
+
+/*
+ * 検索（/search?q=）。編集部のひとことに、キーワードのすべてを含む公開記事を出す。
+ * 空白（全角も）で区切ると、すべてを含むものに絞り込む。キーワードの記録は app.ts（ロボットなどを除くため）
+ */
+const SEARCH_MAX = 50;
+
+/** 入力を整えたキーワード（前後の空白を除き、空白を 1 つにまとめ、50 文字まで）。空なら '' */
+export const searchKeyword = (q: string | null): string => (q ?? '').replace(/\s+/g, ' ').trim().slice(0, 50);
+
+/** 検索に使う語（最大 5 語）。PostgREST・SQL のワイルドカードになる文字（* % _ \）は除く */
+export const searchWords = (keyword: string): string[] =>
+  [...new Set(keyword.split(' ').map((w) => w.replace(/[*%_\\]/g, '')).filter(Boolean))].slice(0, 5);
+
+export async function searchPage(c: Ctx, keyword: string): Promise<{ html: string; count: number }> {
+  const words = searchWords(keyword);
+  const [personas, articles, products] = await Promise.all([
+    c.db.personas(), words.length ? c.db.searchArticles(words, SEARCH_MAX) : Promise.resolve([]), c.db.products(),
+  ]);
+  const side = pickProducts(products, undefined, 3).map((p) => productCard(c, p, 'side'));
+  const title = keyword ? c.t.searchTitle(keyword) : c.t.search;
+  const html = layout(c, { title, canonical: `${c.url.origin}/search`, personas, query: keyword, section: 'search', noindex: true }, `
+    <section class="hero"><h1>${esc(title)}</h1><p>${esc(keyword ? c.t.searchCount(articles.length, articles.length >= SEARCH_MAX) : c.t.searchLead)}</p></section>
+    <div class="layout">
+      <div>${articles.map((a) => articleCard(c, a)).join('') || (keyword ? `<p class="empty">${esc(c.t.noSearchResults)}</p>` : '')}</div>
+      <aside>${productBox(c, c.t.homePicks, side)}</aside>
+    </div>`);
+  return { html, count: words.length ? articles.length : 0 };
 }

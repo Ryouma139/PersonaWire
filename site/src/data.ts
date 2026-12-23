@@ -109,6 +109,24 @@ export function api(env: Env) {
     articleProductIds: async (no: number) =>
       (await get<{ product_id: string }>(`public_article_products?select=product_id&${site}&article_no=eq.${no}`)).map((r) => r.product_id),
 
+    /**
+     * 編集部のひとことに、words のすべてを含む公開記事を新しい順に（大文字・小文字は区別しない）。
+     * words は searchWords() で整えたもの（ワイルドカードの文字は除いてある）
+     */
+    searchArticles: (words: string[], limit = 50) =>
+      get<Article>(`public_articles?select=${ARTICLE_COLS}&${site}${words.map((w) => `&editor_comment=ilike.${encodeURIComponent(`*${w}*`)}`).join('')}&order=published_at.desc&limit=${limit}`),
+
+    /** 検索したキーワードを記録する（同じ人・同じキーワードは 1 日 1 回。合言葉が合うときだけ DB が記録する） */
+    async recordSearch(keyword: string, resultCount: number, visitor: string): Promise<void> {
+      if (!env.CLICK_TOKEN) return;
+      const res = await fetch(`${env.SUPABASE_URL}/rest/v1/rpc/record_search`, {
+        method: 'POST',
+        headers: { ...headers, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ site: env.SITE_CODE, keyword, visitor, token: env.CLICK_TOKEN, result_count: resultCount }),
+      });
+      if (!res.ok) throw new Error(`Supabase ${res.status}: ${await res.text()}`);
+    },
+
     /** ページの表示を記録する（同じ人・同じページは 1 日 1 回。合言葉が合うときだけ DB が記録する） */
     async recordPageView(page: string, articleNo: number | null, personaHandle: string | null, visitor: string): Promise<void> {
       if (!env.CLICK_TOKEN) return;

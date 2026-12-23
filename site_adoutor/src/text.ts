@@ -23,6 +23,13 @@ export const en: Text = {
   monthLabel: (y, m) => `${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][m - 1]} ${y}`,
   noMonthArticles: 'No stories published this month.',
   homePicks: 'Editor’s picks',
+  search: 'Search',
+  searchPlaceholder: 'Search our editors’ notes',
+  searchButton: 'Search',
+  searchLead: 'Find stories by what our editors wrote about them. Separate words with spaces to find stories that contain all of them.',
+  searchTitle: (k) => `Results for “${k}”`,
+  searchCount: (n, more) => (n ? `${n}${more ? '+' : ''} ${n === 1 ? 'story' : 'stories'} found.` : ''),
+  noSearchResults: 'No stories found. Try a shorter or different word.',
   personaHero: (name) => name,
   personaPicks: (name) => `Picks for ${name}`,
 
@@ -57,6 +64,7 @@ export const en: Text = {
   privacyBody: (_site, _amazon, ga) => `
     <h2>What we record</h2>
     <p>When a page is viewed or a recommended link is clicked, we record which page or item it was, on which page and section, and when. We use this only to improve the site and our recommendations. So that repeat views and clicks are not counted twice, we also store a one-way value derived from your IP address and browser type, which changes every day and cannot be turned back into your IP address. We do not record IP addresses themselves, device information or anything else that identifies you, and we do not use cookies for this.</p>
+    <p>We also record the words entered in the site search, in the same way (together with that one-way value), to help us choose stories. Please do not enter personal information in the search box.</p>
     ${ga ? `<h2>Analytics (Google Analytics)</h2>
     <p>Only if you choose “Accept”, we use Google Analytics, a service provided by Google LLC, to understand how visitors use this site. Google Analytics sets cookies and sends Google information such as the pages you view, the page you came from, the time of your visit, your browser and device type, an approximate location derived from your IP address, a cookie identifier, and clicks on recommended links. We use it only to measure and improve this site, never for advertising. The legal basis is your consent.</p>
     <p>Until you accept, Google Analytics is not loaded and no analytics cookies are set. You can change your choice at any time in <a href="/privacy" data-consent="settings">Cookie settings</a>; if you withdraw consent, we stop loading Google Analytics and remove its cookies. For how Google uses this information, see <a href="https://policies.google.com/technologies/partner-sites" target="_blank" rel="noopener">How Google uses information from sites or apps that use our services</a> and the <a href="https://policies.google.com/privacy" target="_blank" rel="noopener">Google Privacy Policy</a>.</p>` : ''}

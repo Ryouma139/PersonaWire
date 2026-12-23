@@ -21,6 +21,7 @@
 | [migrations/20261102000000_persona_clicks.sql](migrations/20261102000000_persona_clicks.sql) | 管理画面用の、ペルソナごとのクリック数（`persona_click_counts`）。ペルソナの無い場所で押されたものは、`persona_id` が空の 1 行にまとまる |
 | [migrations/20261209000000_click_day_counts.sql](migrations/20261209000000_click_day_counts.sql) | 管理画面用の、日ごと × 商品・記事・ペルソナごとのクリック数（`click_day_counts`）。商品・リンクの画面で、カレンダーで選んだ月のクリックを出す |
 | [migrations/20261220000000_page_views.sql](migrations/20261220000000_page_views.sql) | 公開サイトの PV（`page_views`）。同じ人・同じページは 1 日 1 回、合言葉が合うときだけ記録する `record_page_view`。集計 `daily_page_views`（日 × サイト）、`page_view_day_counts`（日 × サイト × ページ × 記事 × ペルソナ）、`article_view_counts`（記事ごと）。読むのはメンバーだけ |
+| [migrations/20261223000000_site_searches.sql](migrations/20261223000000_site_searches.sql) | 公開サイトの検索キーワード（`site_searches`）。同じ人・同じキーワードは 1 日 1 回、合言葉が合うときだけ記録する `record_search`。集計 `search_keyword_counts`（サイト × キーワードの 30 日・累計・最後の件数）。読むのはメンバーだけ |
 | [seed.sql](seed.sql) | 開発用のサンプルデータ（ペルソナ 5 件、記事 14 件、スコア 70 件）。`ts/src/store.ts` の初期データから自動生成。何度実行しても重複しない |
 
 ## 適用のしかた

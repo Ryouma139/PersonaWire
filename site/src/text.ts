@@ -33,6 +33,17 @@ export interface Text {
   personaHero: (name: string) => string;
   personaPicks: (name: string) => string;
 
+  /** 検索（ヘッダーの検索欄と /search） */
+  search: string;
+  searchPlaceholder: string;
+  searchButton: string;
+  /** キーワードが空のときの説明 */
+  searchLead: string;
+  searchTitle: (keyword: string) => string;
+  /** 見つかった数。more は上限まで見つかった（もっとある）とき */
+  searchCount: (n: number, more: boolean) => string;
+  noSearchResults: string;
+
   articlePicks: string;
   /** 記事ページの下の、ほかの記事の見出し */
   relatedArticles: string;
@@ -107,6 +118,14 @@ export const ja: Text = {
   personaHero: (name) => `${name} のためのニュース`,
   personaPicks: (name) => `${name} のおすすめ`,
 
+  search: '検索',
+  searchPlaceholder: '編集部のひとことを検索',
+  searchButton: '検索',
+  searchLead: '編集部のひとことから記事を探せます。スペースで区切ると、すべての言葉を含む記事に絞り込みます。',
+  searchTitle: (k) => `「${k}」の検索結果`,
+  searchCount: (n, more) => (n ? `編集部のひとことに含む記事が ${n} 件${more ? '以上' : ''}見つかりました。` : ''),
+  noSearchResults: '見つかりませんでした。言葉を短くするか、別の言葉でお試しください。',
+
   articlePicks: 'この記事に関連するおすすめ',
   relatedArticles: 'あわせて読みたい',
   newBadge: 'NEW',
@@ -138,6 +157,7 @@ export const ja: Text = {
   privacyBody: (_site, amazon, ga) => `
     <h2>当サイトが記録する情報</h2>
     <p>ページが表示されたとき、おすすめ商品のリンクが押されたときに、「どのページが」「どの商品が」「どのページのどの枠で」「いつ」表示・クリックされたかを記録し、掲載内容の改善に使います。同じ方を重ねて数えないよう、IPアドレスとブラウザの種類から作った、元に戻せない値（日ごとに変わります）もあわせて記録します。IPアドレスそのものや、端末の情報など、個人を特定できる情報は記録しません。この記録のために Cookie は使いません。</p>
+    <p>サイト内の検索で入力されたキーワードも、同じ方法（元に戻せない値とあわせて）で記録し、記事選びの参考にします。検索欄には個人情報を入力しないでください。</p>
     ${ga ? `<h2>アクセス解析ツール（Google アナリティクス）</h2>
     <p>当サイトは、利用状況を把握してサイトを改善するために、Google LLC が提供する「Google アナリティクス」を利用しています。Google アナリティクスは Cookie を使い、次の情報を Google LLC に送信します。</p>
     <ul>

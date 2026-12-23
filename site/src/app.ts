@@ -5,6 +5,7 @@
  *   /p/<handle>     ペルソナ別のページ
  *   /a/<番号>       記事ページ（編集部のひとこと・要約の引用・出典・関連商品）
  *   /products       おすすめ商品の一覧
+ *   /search?q=      検索（編集部のひとことを探す）。キーワードを DB に記録する（同じ人・同じキーワードは 1 日 1 回。ロボットなどは記録しない）
  *   /about /privacy /ad   運営者情報・プライバシーポリシー・広告について
  *   POST /c         商品リンクのクリックを数える（ページの中のスクリプトから）
  *   POST /v         ページの表示（PV）を数える（ページの中のスクリプトから。同じ人・同じページは 1 日 1 回）
@@ -19,14 +20,14 @@
  */
 import { api, type Api, type Ctx, type Env } from './data';
 import { CLICK_SCRIPT, GA_SCRIPT, gaId } from './html';
-import { aboutPage, adPage, articlePage, home, notFound, personaPage, privacyPage, productsPage } from './pages';
+import { aboutPage, adPage, articlePage, home, notFound, personaPage, privacyPage, productsPage, searchKeyword, searchPage } from './pages';
 import type { Text } from './text';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const HANDLE = /^[A-Za-z0-9_-]{1,64}$/;
 
-const html = (body: string, status = 200): Response =>
-  new Response(body, { status, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': status === 200 ? 'public, max-age=300' : 'no-store' } });
+const html = (body: string, status = 200, cache = status === 200 ? 'public, max-age=300' : 'no-store'): Response =>
+  new Response(body, { status, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': cache } });
 
 // ロボット（検索エンジン、リンクの下見、メールの安全確認、スクリプト）。押したのが人ではないので数えない
 const BOT_UA = /bot|crawl|spider|slurp|preview|scan|monitor|headless|lighthouse|facebookexternalhit|python|curl|wget|java\/|go-http|axios|node-fetch|okhttp|httpclient/i;
@@ -99,6 +100,18 @@ async function go(request: Request, env: Env, db: Api, url: URL, id: string): Pr
   const dest = await db.recordClick(id, placement, null, null, visitor);
   if (!dest) return null;
   return new Response(null, { status: 302, headers: { Location: dest, 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex' } });
+}
+
+/** /search: 検索結果を返し、キーワードを記録する。記録に失敗しても検索結果は出す */
+async function search(c: Ctx, request: Request): Promise<Response> {
+  const keyword = searchKeyword(c.url.searchParams.get('q'));
+  const page = await searchPage(c, keyword);
+  if (keyword && request.method === 'GET') {
+    const visitor = await visitorOf(request, c.env);
+    if (visitor) await c.db.recordSearch(keyword, page.count, visitor).catch((e) => console.error('record_search', e instanceof Error ? e.message : e));
+  }
+  // 人ごとに記録したいので、ブラウザや途中のキャッシュには残さない
+  return html(page.html, 200, 'no-store');
 }
 
 async function sitemap(db: Api, url: URL): Promise<Response> {
@@ -186,7 +199,7 @@ async function handle(opts: SiteOptions, request: Request, env: Env): Promise<Re
     if (path === '/c') return request.method === 'POST' ? await clickBeacon(request, env, db, url) : new Response(null, { status: 405 });
     if (path === '/v') return request.method === 'POST' ? await viewBeacon(request, env, db, url) : new Response(null, { status: 405 });
     if (request.method !== 'GET' && request.method !== 'HEAD') return new Response('Method Not Allowed', { status: 405 });
-    if (path === '/robots.txt') return new Response(`User-agent: *\nDisallow: /go/\nDisallow: /no-count\nSitemap: ${url.origin}/sitemap.xml\n`, { headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
+    if (path === '/robots.txt') return new Response(`User-agent: *\nDisallow: /go/\nDisallow: /no-count\nDisallow: /search\nSitemap: ${url.origin}/sitemap.xml\n`, { headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
     if (path === '/sitemap.xml') return await sitemap(db, url);
     if (path === '/no-count') return noCount(url);
     let m = /^\/go\/([^/]+)$/.exec(path);
@@ -201,6 +214,7 @@ async function handle(opts: SiteOptions, request: Request, env: Env): Promise<Re
 
     if (path === '/') return html(await home(c));
     if (path === '/products') return html(await productsPage(c));
+    if (path === '/search') return await search(c, request);
     if (path === '/about') return html(await aboutPage(c));
     if (path === '/privacy') return html(await privacyPage(c));
     if (path === '/ad') return html(await adPage(c));

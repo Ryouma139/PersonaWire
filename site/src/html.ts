@@ -178,6 +178,10 @@ header.site { background:var(--surface); border-bottom:1px solid var(--border); 
 .head a { text-decoration:none; }
 .head strong { display:block; font-size:20px; letter-spacing:.3px; }
 .head small { display:block; color:var(--text-2); font-size:12px; }
+form.search { display:flex; gap:6px; max-width:520px; padding:0 0 10px; }
+form.search input { flex:1; min-width:0; font:inherit; font-size:14px; padding:7px 12px; border:1px solid var(--border); border-radius:8px; background:var(--bg); color:var(--text); }
+form.search input:focus { outline:2px solid var(--accent); outline-offset:-1px; background:var(--surface); }
+form.search button { flex-shrink:0; font:inherit; font-size:13px; font-weight:700; padding:7px 14px; border:0; border-radius:8px; background:var(--navy); color:#fff; cursor:pointer; }
 nav.personas { display:flex; gap:6px; overflow-x:auto; padding:0 0 12px; }
 nav.personas a { flex-shrink:0; text-decoration:none; font-size:13px; padding:5px 12px; border-radius:99px; border:1px solid var(--border); background:var(--bg); white-space:nowrap; }
 nav.personas a.on { background:var(--navy); color:#fff; border-color:var(--navy); }
@@ -187,6 +191,11 @@ nav.months a { font-size:12px; padding:3px 10px; }
 .hero h1 { font-size:24px; line-height:1.4; margin:0 0 6px; }
 .hero p { color:var(--text-2); margin:0; }
 .layout { display:grid; grid-template-columns:minmax(0,1fr) 300px; gap:28px; padding:20px 0 48px; }
+/* 記事詳細: PC は右に商品、スマホ・タブレットは「記事 → 商品 → 関連記事」の順に並べる */
+.layout.detail { grid-template-areas:"main side" "rel side"; grid-template-rows:auto 1fr; row-gap:0; }
+.layout.detail > article.full { grid-area:main; }
+.layout.detail > .related { grid-area:rel; }
+.layout.detail > aside { grid-area:side; }
 .card { background:var(--surface); border:1px solid var(--border); border-radius:10px; padding:16px 18px; margin-bottom:12px; }
 .card h2 { font-size:17px; line-height:1.5; margin:4px 0 6px; }
 .card h2 a { text-decoration:none; }
@@ -231,6 +240,8 @@ footer.site p { margin:4px 0; }
 .consent button.yes { background:var(--navy); color:#fff; }
 @media (max-width: 820px) {
   .layout { grid-template-columns:minmax(0,1fr); }
+  .layout.detail { grid-template-areas:"main" "side" "rel"; grid-template-rows:auto; }
+  .layout.detail > aside:not(:empty) { margin-top:24px; }
   .hero h1, article.full h1 { font-size:20px; }
 }`;
 
@@ -242,7 +253,9 @@ export interface PageOpts {
   personas: Persona[];
   activeHandle?: string;
   /** ヘッダーで強調する、ペルソナ以外のページ */
-  section?: 'products';
+  section?: 'products' | 'search';
+  /** 検索欄に入れておく文字（検索結果のページ） */
+  query?: string;
   ogType?: 'website' | 'article';
   noindex?: boolean;
 }
@@ -276,6 +289,10 @@ ${o.noindex ? '<meta name="robots" content="noindex">' : ''}
 <div class="notice">${t.notice}</div>
 <header class="site"><div class="wrap">
   <div class="head"><a href="/"><img src="/logo.png" alt=""></a><a href="/"><strong>${esc(site.name)}</strong><small>${esc(site.tagline)}</small></a></div>
+  <form class="search" action="/search" method="get" role="search">
+    <input type="search" name="q" value="${esc(o.query ?? '')}" placeholder="${esc(t.searchPlaceholder)}" aria-label="${esc(t.search)}" maxlength="50" enterkeyhint="search">
+    <button type="submit">${esc(t.searchButton)}</button>
+  </form>
   <nav class="personas">
     <a href="/" class="${o.activeHandle === undefined && !o.section ? 'on' : ''}">${esc(t.all)}</a>
     ${o.personas.map((p) => `<a href="/p/${esc(p.handle)}" class="${o.activeHandle === p.handle ? 'on' : ''}">${esc(p.name)}</a>`).join('')}
