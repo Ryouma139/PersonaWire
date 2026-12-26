@@ -62,6 +62,8 @@ export interface Digest {
   published_at: string;
   /** 取り上げた記事のうち、公開中のものの数 */
   article_count: number;
+  /** まとめの画像（手で入れたもの。無ければ、取り上げた記事の画像）。無ければ null */
+  image_url?: string | null;
 }
 
 export type Asp = 'amazon' | 'rakuten' | 'a8' | 'moshimo' | 'other';
@@ -93,6 +95,7 @@ export interface Ctx {
   consent: boolean;
 }
 
+const DIGEST_COLS = 'no,title,body,published_at,article_count';
 const ARTICLE_COLS = 'no,kind,source_name,category,title,excerpt,url,editor_comment,collected_at,published_at,persona_handle,persona_code,persona_name,persona_color';
 
 export function api(env: Env) {
@@ -128,8 +131,15 @@ export function api(env: Env) {
       return q(`${ARTICLE_COLS},image_url`).catch(() => q(ARTICLE_COLS));
     },
     /** 公開中の編集部まとめを新しい順に */
-    digests: (limit = 5) => get<Digest>(`public_digests?select=no,title,body,published_at,article_count&${site}&order=published_at.desc&limit=${limit}`),
-    digest: async (no: number) => (await get<Digest>(`public_digests?select=no,title,body,published_at,article_count&${site}&no=eq.${no}`))[0],
+    // 画像の列（20261227010000_digest_image.sql で足す）が無いときは、画像なしで読み直す
+    digests: (limit = 5) => {
+      const q = (cols: string) => get<Digest>(`public_digests?select=${cols}&${site}&order=published_at.desc&limit=${limit}`);
+      return q(`${DIGEST_COLS},image_url`).catch(() => q(DIGEST_COLS));
+    },
+    digest: async (no: number) => {
+      const q = (cols: string) => get<Digest>(`public_digests?select=${cols}&${site}&no=eq.${no}`);
+      return (await q(`${DIGEST_COLS},image_url`).catch(() => q(DIGEST_COLS)))[0];
+    },
     /** まとめで取り上げた公開記事の番号（並べる順） */
     digestArticleNos: async (no: number) =>
       (await get<{ article_no: number }>(`public_digest_articles?select=article_no&${site}&digest_no=eq.${no}&order=position,article_no`)).map((r) => r.article_no),

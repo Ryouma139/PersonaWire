@@ -59,6 +59,12 @@ function edit(d?: Digest): void {
         <select name="site" required>${sites.map((s) => `<option value="${s.id}" ${(d?.siteId ?? defaultSite) === s.id ? 'selected' : ''}>${ui.esc(s.name)}</option>`).join('')}</select></label>
       <label class="field"><span>タイトル（100 字まで）</span><input name="title" required maxlength="100" value="${ui.esc(d?.title ?? '')}"></label>
       <label class="field"><span>本文（公開するには ${MIN_BODY} 字以上。URL はリンクになります）</span><textarea name="body" rows="8" maxlength="5000">${ui.esc(d?.body ?? '')}</textarea></label>
+      <div class="field"><span>画像のリンク（https。空なら、取り上げた記事の画像を 1 本目から順に探して使います）</span>
+        <div class="digest-image">
+          <input name="image" type="url" inputmode="url" placeholder="https://…" value="${ui.esc(d?.imageUrl ?? '')}">
+          <div class="digest-image-preview" data-preview></div>
+        </div>
+      </div>
       <div class="field"><span>取り上げる記事（公開中の記事から。選んだ順に並びます）</span>
         <input type="search" data-filter placeholder="タイトルで絞り込む">
         <ol class="digest-chosen" data-chosen></ol>
@@ -71,7 +77,11 @@ function edit(d?: Digest): void {
       if (!title) { ui.toast('タイトルを入れてください', 'warn'); return false; }
       if (!v.site) { ui.toast('サイトを選んでください', 'warn'); return false; }
       if (d?.status === 'published' && v.body.trim().length < MIN_BODY) { ui.toast(`公開中のまとめは、本文を ${MIN_BODY} 字以上にしてください`, 'warn'); return false; }
-      const fields = { siteId: v.site, title, body: v.body.trim(), articleIds: chosen };
+      const image = v.image.trim();
+      if (image && !ui.safeUrl(image)?.startsWith('https://')) { ui.toast('画像のリンクは https:// で始まる URL にしてください', 'warn'); return false; }
+      // 画像のリンクは、変えたときだけ送る
+      const imageUrl = image === (d?.imageUrl ?? '') ? undefined : image || null;
+      const fields = { siteId: v.site, title, body: v.body.trim(), articleIds: chosen, imageUrl };
       void db.saveDigest(d?.id ?? null, fields)
         .then(() => { ui.toast(d ? '保存しました' : '下書きを保存しました'); store.log(`編集部まとめ「${title}」を${d ? '保存' : '作成'}`, d ? 'digest.update' : 'digest.create'); })
         .catch((e) => ui.toast('保存できませんでした: ' + dbMessage(e), 'warn'))
@@ -87,8 +97,19 @@ function edit(d?: Digest): void {
       return `<li>${it ? `#${it.no} ${ui.esc(it.title)}${published.some((x) => x.id === id) ? '' : ' <span class="muted">（非公開。公開サイトには出ません）</span>'}` : '<span class="muted">非公開になった記事（公開サイトには出ません）</span>'} <button type="button" class="icon-btn" data-remove="${id}" title="外す">✕</button></li>`;
     }).join('');
     ol.hidden = !chosen.length;
+    showPreview();
+  };
+  // 画像の見本。手で入れたリンクがあればそれ、無ければ取り上げた記事のうち画像のある最初の記事の画像
+  const showPreview = (): void => {
+    const box = form.querySelector('[data-preview]') as HTMLElement;
+    const typed = (form.querySelector<HTMLInputElement>('input[name=image]')?.value ?? '').trim();
+    const auto = chosen.map((id) => published.find((x) => x.id === id)).find((x) => x?.imageUrl);
+    const url = typed ? ui.safeUrl(typed) : auto?.imageUrl ?? null;
+    const note = typed ? '入れたリンクの画像' : auto ? `自動: #${auto.no} の画像` : '画像なし（記事に画像が無いか、まだ取得していません）';
+    box.innerHTML = `${url?.startsWith('https://') ? `<img src="${ui.esc(url)}" alt="" referrerpolicy="no-referrer">` : ''}<small class="muted">${ui.esc(note)}</small>`;
   };
   showChosen();
+  form.querySelector('input[name=image]')?.addEventListener('input', showPreview);
   form.addEventListener('change', (e) => {
     const el = e.target;
     if (!(el instanceof HTMLInputElement) || el.type !== 'checkbox' || !el.closest('[data-list]')) return;

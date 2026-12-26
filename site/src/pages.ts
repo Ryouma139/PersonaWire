@@ -53,8 +53,11 @@ const DIGEST_EXCERPT = 140;
 /** 編集部まとめの一覧の 1 件 */
 function digestCard(c: Ctx, d: Digest): string {
   const text = d.body.replace(/\s+/g, ' ').trim();
+  const img = safeUrl(d.image_url);
   return `
-    <article class="card digest">
+    <article class="card digest${img ? ' has-image' : ''}">
+      ${img ? `<a class="digest-thumb" href="/d/${d.no}" tabindex="-1" aria-hidden="true"><img src="${esc(img)}" alt="" loading="lazy" referrerpolicy="no-referrer"></a>` : ''}
+      <div>
       <div class="meta">
         <span class="digest-badge">${esc(c.t.digests)}</span>
         <time datetime="${esc(d.published_at)}">${day(c, d.published_at)}</time>
@@ -62,6 +65,7 @@ function digestCard(c: Ctx, d: Digest): string {
       </div>
       <h2><a href="/d/${d.no}">${esc(d.title)}</a></h2>
       <p class="comment">${esc(text.length > DIGEST_EXCERPT ? text.slice(0, DIGEST_EXCERPT) + '…' : text)}</p>
+      </div>
     </article>`;
 }
 
@@ -292,6 +296,7 @@ export async function digestPage(c: Ctx, no: number): Promise<string | null> {
       <article class="full">
         <div class="meta"><span class="digest-badge">${esc(c.t.digests)}</span><time datetime="${esc(d.published_at)}">${day(c, d.published_at)}</time></div>
         <h1>${esc(d.title)}</h1>
+        ${safeUrl(d.image_url) ? `<img class="digest-cover" src="${esc(safeUrl(d.image_url))}" alt="" referrerpolicy="no-referrer">` : ''}
         <div class="editor"><b>${esc(c.t.digests)}</b><p>${linkify(d.body)}</p></div>
       </article>
       ${articles.length ? `<section class="related"><h2 class="cat">${esc(c.t.digestArticles)}</h2>${articles.map((a) => linkCard(c, a)).join('')}</section>` : ''}

@@ -282,29 +282,42 @@ export const db = {
 
   /** 編集部まとめと、書き先のサイト。まとめは新しく更新した順 */
   async loadDigests(): Promise<{ sites: SiteRef[]; digests: Digest[]; candidates: DigestCandidate[] }> {
+    // 画像の列は 20261227000000_article_images.sql・20261227010000_digest_image.sql で足す。無いときは画像なしで読み直す
+    const digestCols = 'id, no, site_id, title, body, status, published_at, updated_at, digest_articles(article_id, position)';
+    const loadD = async () => {
+      const r = await supabase.from('digests').select(`${digestCols}, image_url`).order('updated_at', { ascending: false });
+      return r.error ? supabase.from('digests').select(digestCols).order('updated_at', { ascending: false }) : r;
+    };
+    // 取り上げる記事の候補: 公開中の記事を、公開の新しい順に（サイドバーの「取得範囲」に関係なく）
+    const loadA = async () => {
+      const q = (cols: string) => supabase.from('articles').select(cols).eq('status', 'published').order('published_at', { ascending: false }).limit(1000);
+      const r = await q('id, no, title, published_at, image_url');
+      return r.error ? q('id, no, title, published_at') : r;
+    };
     const [s, d, a] = await Promise.all([
       supabase.from('sites').select('id, code, name').eq('active', true).order('code'),
-      supabase.from('digests').select('id, no, site_id, title, body, status, published_at, updated_at, digest_articles(article_id, position)').order('updated_at', { ascending: false }),
-      // 取り上げる記事の候補: 公開中の記事を、公開の新しい順に（サイドバーの「取得範囲」に関係なく）
-      supabase.from('articles').select('id, no, title, published_at').eq('status', 'published').order('published_at', { ascending: false }).limit(1000),
+      loadD(),
+      loadA(),
     ]);
     if (s.error) throw s.error;
     if (d.error) throw d.error;
     if (a.error) throw a.error;
-    type Row = { id: string; no: number; site_id: string; title: string; body: string; status: DigestStatus; published_at: string | null; updated_at: string; digest_articles: Array<{ article_id: string; position: number }> };
+    type Row = { id: string; no: number; site_id: string; title: string; body: string; status: DigestStatus; published_at: string | null; updated_at: string; image_url?: string | null; digest_articles: Array<{ article_id: string; position: number }> };
     return {
       sites: s.data as SiteRef[],
       digests: (d.data as Row[]).map((r) => ({
         id: r.id, no: r.no, siteId: r.site_id, title: r.title, body: r.body, status: r.status, publishedAt: r.published_at, updatedAt: r.updated_at,
         articleIds: [...r.digest_articles].sort((x, y) => x.position - y.position).map((x) => x.article_id),
+        imageUrl: r.image_url ?? null,
       })),
-      candidates: (a.data as Array<{ id: string; no: number; title: string; published_at: string | null }>).map((x) => ({ id: x.id, no: x.no, title: x.title, publishedAt: x.published_at ?? '' })),
+      candidates: (a.data as unknown as Array<{ id: string; no: number; title: string; published_at: string | null; image_url?: string | null }>).map((x) => ({ id: x.id, no: x.no, title: x.title, publishedAt: x.published_at ?? '', imageUrl: x.image_url ?? null })),
     };
   },
 
   /** 編集部まとめを保存する（id が無ければ下書きで追加）。取り上げる記事も置き換える。まとめの id を返す */
-  async saveDigest(id: string | null, f: { siteId: string; title: string; body: string; articleIds: string[] }): Promise<string> {
-    const row = { site_id: f.siteId, title: f.title, body: f.body };
+  async saveDigest(id: string | null, f: { siteId: string; title: string; body: string; articleIds: string[]; imageUrl?: string | null }): Promise<string> {
+    // image_url は変えるときだけ送る（画像の列を足す SQL の前でも、画像なしなら保存できるように）
+    const row = { site_id: f.siteId, title: f.title, body: f.body, ...(f.imageUrl !== undefined ? { image_url: f.imageUrl } : {}) };
     const { data, error } = id
       ? await supabase.from('digests').update(row).eq('id', id).select('id')
       : await supabase.from('digests').insert({ ...row, status: 'draft' }).select('id');

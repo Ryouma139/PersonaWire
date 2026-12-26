@@ -25,6 +25,7 @@
 | [migrations/20261223010000_public_search_keywords.sql](migrations/20261223010000_public_search_keywords.sql) | 検索ページの「よく検索されている言葉」（`public_search_keywords`）。直近 30 日、記事が見つかり 2 人以上が検索した言葉だけを、公開用の鍵で読めるようにする |
 | [migrations/20261226000000_digests.sql](migrations/20261226000000_digests.sql) | 編集部まとめ（`digests`、取り上げる記事 `digest_articles`）。下書きは編集者も書ける、公開・公開中の修正は管理者だけ。公開用のビュー `public_digests`・`public_digest_articles`。PV のページの種類に `articles`（記事紹介）・`digest`（まとめ）を足し、`record_page_view` に `digest_no` を足す |
 | [migrations/20261227000000_article_images.sql](migrations/20261227000000_article_images.sql) | 記事の画像（`articles.image_url`、試した印 `image_checked_at`）。収集バッチが `set_article_images` で書き込む（service_role だけ）。`public_articles` に `image_url` を足す。実行履歴に `image_tried`・`image_filled` |
+| [migrations/20261227010000_digest_image.sql](migrations/20261227010000_digest_image.sql) | 編集部まとめの画像（`digests.image_url`、まとめ 1 つに 1 枚）。管理画面で入れる。空なら、取り上げた記事のうち画像のある最初の記事の画像を使う（`public_digests.image_url`） |
 | [seed.sql](seed.sql) | 開発用のサンプルデータ（ペルソナ 5 件、記事 14 件、スコア 70 件）。`ts/src/store.ts` の初期データから自動生成。何度実行しても重複しない |
 
 ## 適用のしかた

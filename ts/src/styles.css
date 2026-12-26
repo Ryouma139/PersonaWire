@@ -531,3 +531,7 @@ input[type=checkbox] { accent-color: var(--accent); }
 .digest-pick .check { display: flex; }
 .digest-pick .check[hidden] { display: none; }
 .digest-pick .check small { margin-left: auto; flex-shrink: 0; }
+
+.digest-image { display: grid; grid-template-columns: minmax(0, 1fr) 160px; gap: 10px; align-items: start; }
+.digest-image-preview { display: flex; flex-direction: column; gap: 4px; }
+.digest-image-preview img { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 6px; border: 1px solid var(--border); background: var(--surface-2); }

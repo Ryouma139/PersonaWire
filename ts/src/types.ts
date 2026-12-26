@@ -221,6 +221,8 @@ export interface DigestCandidate {
   no: number;
   title: string;
   publishedAt: string;
+  /** 収集バッチが元記事から取った画像（無ければ null） */
+  imageUrl: string | null;
 }
 
 export type DigestStatus = 'draft' | 'published';
@@ -237,6 +239,8 @@ export interface Digest {
   updatedAt: string;
   /** 取り上げる記事の id（並べる順） */
   articleIds: string[];
+  /** 手で入れた画像のリンク。null なら、取り上げた記事の画像を使う */
+  imageUrl: string | null;
 }
 
 export interface AppState {
