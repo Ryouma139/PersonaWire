@@ -215,6 +215,14 @@ export interface SiteRef {
   name: string;
 }
 
+/** まとめで取り上げられる、公開中の記事（読み込んだ期間に関係なく DB から読む） */
+export interface DigestCandidate {
+  id: string;
+  no: number;
+  title: string;
+  publishedAt: string;
+}
+
 export type DigestStatus = 'draft' | 'published';
 
 /** 編集部まとめ。公開サイトの TOP に出し、/d/<no> で読める */

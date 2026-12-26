@@ -1,6 +1,6 @@
 /* Persona Wire — Supabase の表との読み書き（ペルソナ・記事・スコア・商品・操作ログ） */
 import { supabase } from './auth';
-import type { Activity, Asp, ClickDay, Digest, DigestStatus, SiteRef, ClickStats, CollectRun, Revenue, RevenueSource, Item, ItemStatus, NotionDbName, Persona, PersonaId, Product, SourceKind, Verdict } from './types';
+import type { Activity, Asp, ClickDay, Digest, DigestCandidate, DigestStatus, SiteRef, ClickStats, CollectRun, Revenue, RevenueSource, Item, ItemStatus, NotionDbName, Persona, PersonaId, Product, SourceKind, Verdict } from './types';
 
 interface PersonaRow {
   id: string;
@@ -281,20 +281,24 @@ export const db = {
   },
 
   /** 編集部まとめと、書き先のサイト。まとめは新しく更新した順 */
-  async loadDigests(): Promise<{ sites: SiteRef[]; digests: Digest[] }> {
-    const [s, d] = await Promise.all([
+  async loadDigests(): Promise<{ sites: SiteRef[]; digests: Digest[]; candidates: DigestCandidate[] }> {
+    const [s, d, a] = await Promise.all([
       supabase.from('sites').select('id, code, name').eq('active', true).order('code'),
       supabase.from('digests').select('id, no, site_id, title, body, status, published_at, updated_at, digest_articles(article_id, position)').order('updated_at', { ascending: false }),
+      // 取り上げる記事の候補: 公開中の記事を、公開の新しい順に（サイドバーの「取得範囲」に関係なく）
+      supabase.from('articles').select('id, no, title, published_at').eq('status', 'published').order('published_at', { ascending: false }).limit(1000),
     ]);
     if (s.error) throw s.error;
     if (d.error) throw d.error;
+    if (a.error) throw a.error;
     type Row = { id: string; no: number; site_id: string; title: string; body: string; status: DigestStatus; published_at: string | null; updated_at: string; digest_articles: Array<{ article_id: string; position: number }> };
     return {
       sites: s.data as SiteRef[],
       digests: (d.data as Row[]).map((r) => ({
         id: r.id, no: r.no, siteId: r.site_id, title: r.title, body: r.body, status: r.status, publishedAt: r.published_at, updatedAt: r.updated_at,
-        articleIds: [...r.digest_articles].sort((a, b) => a.position - b.position).map((x) => x.article_id),
+        articleIds: [...r.digest_articles].sort((x, y) => x.position - y.position).map((x) => x.article_id),
       })),
+      candidates: (a.data as Array<{ id: string; no: number; title: string; published_at: string | null }>).map((x) => ({ id: x.id, no: x.no, title: x.title, publishedAt: x.published_at ?? '' })),
     };
   },
 

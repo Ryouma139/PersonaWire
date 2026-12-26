@@ -4,7 +4,7 @@ import { store } from '../store';
 import { db, dbMessage } from '../db';
 import { auth } from '../auth';
 import * as ui from '../ui';
-import type { Digest, DigestStatus, SiteRef, View } from '../types';
+import type { Digest, DigestCandidate, DigestStatus, SiteRef, View } from '../types';
 
 const STATUS: Record<DigestStatus, ui.BadgeDef> = {
   draft: { label: '下書き', cls: 'muted' },
@@ -17,6 +17,7 @@ const MIN_BODY = 20;
 // この画面だけで使うデータ。画面を開いたときに読む（ほかの画面の読み込みを重くしない）
 let sites: SiteRef[] = [];
 let digests: Digest[] = [];
+let candidates: DigestCandidate[] = [];
 let loaded = false;
 let loading = false;
 let loadError = '';
@@ -25,7 +26,7 @@ async function load(): Promise<void> {
   if (loading) return;
   loading = true;
   try {
-    ({ sites, digests } = await db.loadDigests());
+    ({ sites, digests, candidates } = await db.loadDigests());
     loadError = '';
   } catch (e) {
     loadError = dbMessage(e);
@@ -45,8 +46,8 @@ const siteUrl = (d: Digest): string | null => {
 const canEdit = (d: Digest): boolean => auth.isAdmin() || d.status === 'draft';
 
 function edit(d?: Digest): void {
-  const published = store.state.items.filter((i) => i.status === 'published');
-  // 選んだ順に並べる。先に、今取り上げている記事（読み込んだ期間の外の記事も、id のまま残す）
+  const published = candidates;
+  // 選んだ順に並べる。先に、今取り上げている記事（非公開になった記事も、id のまま残す）
   let chosen = [...(d?.articleIds ?? [])];
   const defaultSite = sites.find((s) => s.code === 'persona-wire')?.id ?? sites[0]?.id ?? '';
 
@@ -62,7 +63,7 @@ function edit(d?: Digest): void {
         <input type="search" data-filter placeholder="タイトルで絞り込む">
         <ol class="digest-chosen" data-chosen></ol>
         <div class="digest-pick" data-list>
-          ${published.map((it) => `<label class="check" data-title="${ui.esc(it.title.toLowerCase())}"><input type="checkbox" value="${it.id}" ${chosen.includes(it.id) ? 'checked' : ''}>#${it.no} ${ui.esc(it.title)}<small class="muted">${ui.fmtDate(it.collectedAt, false)}</small></label>`).join('') || '<p class="muted small">読み込んだ期間に、公開中の記事がありません。</p>'}
+          ${published.map((it) => `<label class="check" data-title="${ui.esc(it.title.toLowerCase())}"><input type="checkbox" value="${it.id}" ${chosen.includes(it.id) ? 'checked' : ''}>#${it.no} ${ui.esc(it.title)}<small class="muted">${it.publishedAt ? ui.fmtDate(it.publishedAt, false) : ''}</small></label>`).join('') || '<p class="muted small">公開中の記事がありません。「収集・AI判定」で記事を公開してから選んでください。</p>'}
         </div>
       </div>`,
     onSubmit: (v) => {
@@ -78,12 +79,12 @@ function edit(d?: Digest): void {
     },
   });
 
-  // 選んだ記事の並び（選んだ順）。読み込んだ期間の外の記事は番号がわからないので「ほかの期間の記事」と出す
+  // 選んだ記事の並び（選んだ順）。公開をやめた記事は、公開サイトには出ない
   const showChosen = (): void => {
     const ol = form.querySelector('[data-chosen]') as HTMLElement;
     ol.innerHTML = chosen.map((id) => {
-      const it = store.item(id);
-      return `<li>${it ? `#${it.no} ${ui.esc(it.title)}` : '<span class="muted">読み込んだ期間の外の記事</span>'} <button type="button" class="icon-btn" data-remove="${id}" title="外す">✕</button></li>`;
+      const it = published.find((x) => x.id === id) ?? store.item(id);
+      return `<li>${it ? `#${it.no} ${ui.esc(it.title)}${published.some((x) => x.id === id) ? '' : ' <span class="muted">（非公開。公開サイトには出ません）</span>'}` : '<span class="muted">非公開になった記事（公開サイトには出ません）</span>'} <button type="button" class="icon-btn" data-remove="${id}" title="外す">✕</button></li>`;
     }).join('');
     ol.hidden = !chosen.length;
   };
@@ -157,8 +158,9 @@ function render(root: HTMLElement): void {
     const el = ui.actionTarget(e);
     if (!el) return;
     const d = digests.find((x) => x.id === el.dataset.id);
-    if (el.dataset.act === 'new') edit();
-    else if (el.dataset.act === 'edit' && d) edit(d);
+    // 開くたびに読み直す（ほかの画面で公開した記事も、候補に出るように）
+    if (el.dataset.act === 'new') void load().then(() => edit());
+    else if (el.dataset.act === 'edit' && d) void load().then(() => edit(digests.find((x) => x.id === d.id)));
     else if (el.dataset.act === 'publish' && d) setStatus(d, 'published');
     else if (el.dataset.act === 'unpublish' && d) setStatus(d, 'draft');
     else if (el.dataset.act === 'delete' && d) {
