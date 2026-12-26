@@ -64,6 +64,8 @@ export interface Digest {
   article_count: number;
   /** まとめの画像（手で入れたもの。無ければ、取り上げた記事の画像）。無ければ null */
   image_url?: string | null;
+  /** ブックマークされた数（20261227030000_digest_bookmarks.sql の前は無い） */
+  bookmark_count?: number;
 }
 
 export type Asp = 'amazon' | 'rakuten' | 'a8' | 'moshimo' | 'other';
@@ -130,15 +132,17 @@ export function api(env: Env) {
       const q = (cols: string) => get<Article>(`public_articles?select=${cols}&${site}&no=in.(${list.join(',')})`);
       return q(`${ARTICLE_COLS},image_url`).catch(() => q(ARTICLE_COLS));
     },
-    /** 公開中の編集部まとめを新しい順に */
-    // 画像の列（20261227010000_digest_image.sql で足す）が無いときは、画像なしで読み直す
+    /** 公開中の編集部まとめを、ブックマークの多い順に（同じ数なら、更新の新しい順） */
+    // ブックマークの列（20261227030000_digest_bookmarks.sql で足す）が無いときは公開の新しい順、画像の列も無いときは画像なしで読み直す
     digests: (limit = 5) => {
-      const q = (cols: string) => get<Digest>(`public_digests?select=${cols}&${site}&order=published_at.desc&limit=${limit}`);
-      return q(`${DIGEST_COLS},image_url`).catch(() => q(DIGEST_COLS));
+      const q = (cols: string, order: string) => get<Digest>(`public_digests?select=${cols}&${site}&order=${order}&limit=${limit}`);
+      return q(`${DIGEST_COLS},image_url,bookmark_count`, 'bookmark_count.desc,updated_at.desc,no.desc')
+        .catch(() => q(`${DIGEST_COLS},image_url`, 'published_at.desc'))
+        .catch(() => q(DIGEST_COLS, 'published_at.desc'));
     },
     digest: async (no: number) => {
       const q = (cols: string) => get<Digest>(`public_digests?select=${cols}&${site}&no=eq.${no}`);
-      return (await q(`${DIGEST_COLS},image_url`).catch(() => q(DIGEST_COLS)))[0];
+      return (await q(`${DIGEST_COLS},image_url,bookmark_count`).catch(() => q(`${DIGEST_COLS},image_url`)).catch(() => q(DIGEST_COLS)))[0];
     },
     /** まとめで取り上げた公開記事の番号（並べる順） */
     digestArticleNos: async (no: number) =>

@@ -24,6 +24,11 @@ export interface Text {
   digestCount: (n: number) => string;
   /** まとめのページの、取り上げた記事の見出し */
   digestArticles: string;
+  bookmark: string;
+  /** ボタンの読み上げ用（どのまとめか、いくつ付いているか） */
+  bookmarkLabel: (title: string, n: number) => string;
+  /** ログインしないでブックマークを押したときのエラー */
+  bookmarkNeedsLogin: string;
   /** TOP の新着の記事の見出しと、記事紹介へのボタン */
   latestArticles: string;
   moreArticles: string;
@@ -128,6 +133,9 @@ export const ja: Text = {
   noDigests: '編集部まとめは準備中です。',
   digestCount: (n) => `記事 ${n} 本`,
   digestArticles: 'このまとめで取り上げた記事',
+  bookmark: 'ブックマーク',
+  bookmarkLabel: (title, n) => `「${title}」をブックマーク${n ? `（${n} 件）` : ''}`,
+  bookmarkNeedsLogin: 'ブックマークはログインユーザーの機能です。ログイン機能は準備中です。',
   latestArticles: '新着の記事',
   moreArticles: '記事紹介をすべて見る',
   products: 'おすすめ商品',

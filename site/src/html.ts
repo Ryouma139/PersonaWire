@@ -188,6 +188,14 @@ function count(e) {
   if (window.gtag) window.gtag('event', 'affiliate_click', { product_id: a.dataset.pid, product_name: (a.querySelector('strong') || {}).textContent || '', placement: a.dataset.s, article_no: no ? String(no) : undefined, persona: h || undefined });
 }
 document.addEventListener('click', count); document.addEventListener('auxclick', count);
+// 編集部まとめのブックマーク: 読者のログインがまだ無いので、付けずに、ログインが必要と知らせる
+var toast, timer;
+document.addEventListener('click', function (e) {
+  var b = e.target.closest && e.target.closest('[data-bookmark]'); if (!b) return;
+  if (!toast) { toast = document.createElement('div'); toast.className = 'toast'; toast.setAttribute('role', 'alert'); document.body.appendChild(toast); }
+  toast.textContent = b.dataset.bookmark; toast.hidden = false;
+  clearTimeout(timer); timer = setTimeout(function () { toast.hidden = true; }, 6000);
+});
 // 検索ページ: 検索した言葉をこのブラウザだけに残し（最大 10 件）、#recent-searches に並べる。サーバーには送らない
 var box = document.getElementById('recent-searches'), KEY = 'pw_searches';
 if (box) {
@@ -310,6 +318,10 @@ nav.months a { font-size:12px; padding:3px 10px; }
 .card h2 a:hover { text-decoration:underline; }
 .card.new { border-color:var(--accent); box-shadow:inset 4px 0 0 var(--accent); }
 .digest-badge { font-size:10px; font-weight:700; letter-spacing:.04em; color:#fff; background:var(--navy); border-radius:4px; padding:1px 6px; }
+.bookmark { margin-left:auto; font:inherit; font-weight:700; color:var(--text-2); background:var(--surface); border:1px solid var(--border); border-radius:999px; padding:3px 12px; cursor:pointer; }
+.bookmark:hover { color:var(--text); border-color:var(--text-2); }
+.toast { position:fixed; left:50%; bottom:24px; transform:translateX(-50%); z-index:50; width:max-content; max-width:calc(100% - 32px); background:#8f1d1d; color:#fff; font-size:14px; font-weight:700; border-radius:8px; padding:12px 18px; box-shadow:0 6px 20px rgba(0,0,0,.25); }
+.toast[hidden] { display:none; }
 .card.digest { box-shadow:inset 4px 0 0 var(--navy); }
 .card.digest.has-image { display:grid; grid-template-columns:200px minmax(0,1fr); gap:16px; align-items:start; }
 .digest-thumb { display:block; aspect-ratio:16/9; border-radius:8px; overflow:hidden; background:#e9e7e0; }

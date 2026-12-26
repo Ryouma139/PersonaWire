@@ -50,6 +50,12 @@ const TOP_ARTICLES = 6;
 /** 一覧に出す、まとめの本文の長さ（文字） */
 const DIGEST_EXCERPT = 140;
 
+/** ブックマークのボタン。読者のログインがまだ無いので、押すと、ログインが必要なことを CLICK_SCRIPT が知らせる */
+function bookmarkButton(c: Ctx, d: Digest): string {
+  const n = d.bookmark_count ?? 0;
+  return `<button type="button" class="bookmark" data-bookmark="${esc(c.t.bookmarkNeedsLogin)}" aria-label="${esc(c.t.bookmarkLabel(d.title, n))}">☆ ${esc(c.t.bookmark)}${n ? ` ${n}` : ''}</button>`;
+}
+
 /** 編集部まとめの一覧の 1 件 */
 function digestCard(c: Ctx, d: Digest): string {
   const text = d.body.replace(/\s+/g, ' ').trim();
@@ -62,6 +68,7 @@ function digestCard(c: Ctx, d: Digest): string {
         <span class="digest-badge">${esc(c.t.digests)}</span>
         <time datetime="${esc(d.published_at)}">${day(c, d.published_at)}</time>
         ${d.article_count ? `<span>${esc(c.t.digestCount(d.article_count))}</span>` : ''}
+        ${bookmarkButton(c, d)}
       </div>
       <h2><a href="/d/${d.no}">${esc(d.title)}</a></h2>
       <p class="comment">${esc(text.length > DIGEST_EXCERPT ? text.slice(0, DIGEST_EXCERPT) + '…' : text)}</p>
@@ -296,7 +303,7 @@ export async function digestPage(c: Ctx, no: number): Promise<string | null> {
   return layout(c, { title: d.title, description: d.body, canonical: `${c.url.origin}/d/${d.no}`, personas, section: 'top', ogType: 'article' }, `
     <div class="layout detail">
       <article class="full">
-        <div class="meta"><span class="digest-badge">${esc(c.t.digests)}</span><time datetime="${esc(d.published_at)}">${day(c, d.published_at)}</time></div>
+        <div class="meta"><span class="digest-badge">${esc(c.t.digests)}</span><time datetime="${esc(d.published_at)}">${day(c, d.published_at)}</time>${bookmarkButton(c, d)}</div>
         <h1>${esc(d.title)}</h1>
         ${safeUrl(d.image_url) ? `<img class="digest-cover" src="${esc(safeUrl(d.image_url))}" alt="" referrerpolicy="no-referrer">` : ''}
         <div class="editor"><b>${esc(c.t.digests)}</b><p>${linkify(d.body, (s) => markKeywords(s, keywords))}</p></div>
