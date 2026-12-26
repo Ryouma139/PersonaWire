@@ -45,7 +45,8 @@ const trimKeyword = (w: string): string =>
 export interface Keyword {
   word: string;
   color: string;
-  title: string;
+  /** カーソルを置いたときに出す説明（無ければ出さない） */
+  title?: string;
 }
 
 /** 本文と各記事のタイトルの両方にある言葉。長いものから並べる（重なったら長いほうを使う） */
@@ -68,15 +69,20 @@ export function sharedKeywords(body: string, articles: Article[]): Keyword[] {
   return words.filter((k, i) => !words.slice(0, i).some((longer) => longer.word.includes(k.word)));
 }
 
-/** 文字をエスケープし、keywords の言葉を <mark> で囲む（長い言葉を先に探す） */
+/** 文字をエスケープし、keywords の言葉を <mark> で囲む（長い言葉を先に探す。英字の大文字・小文字は区別しない） */
 export function markKeywords(s: string, keywords: Keyword[]): string {
-  if (!keywords.length) return esc(s);
+  // 英字だけを小文字にする（toLowerCase は文字によって長さが変わり、位置がずれるため）
+  const fold = (x: string): string => x.replace(/[A-ZＡ-Ｚ]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) + 32));
+  const list = keywords.filter((k) => k.word).map((k) => ({ ...k, lower: fold(k.word) })).sort((x, y) => y.word.length - x.word.length);
+  if (!list.length) return esc(s);
+  const lower = fold(s);
   let out = '';
   let i = 0;
   while (i < s.length) {
-    const k = keywords.find((x) => s.startsWith(x.word, i));
+    const k = list.find((x) => lower.startsWith(x.lower, i));
     if (k) {
-      out += `<mark class="kw" style="--c:${esc(k.color)}" title="${esc(k.title)}">${esc(k.word)}</mark>`;
+      const title = k.title ? ` title="${esc(k.title)}"` : '';
+      out += `<mark class="kw" style="--c:${esc(k.color)}"${title}>${esc(s.slice(i, i + k.word.length))}</mark>`;
       i += k.word.length;
     } else {
       out += esc(s[i]);
@@ -102,7 +108,9 @@ export const amazonStatement = (c: Ctx): string => c.t.amazonStatement(esc(c.sit
 /** 公開からこの日数以内の記事は、カードを目立たせて NEW の印を付ける */
 const NEW_DAYS = 5;
 
-export function articleCard(c: Ctx, a: Article): string {
+/** 記事カード。words を渡すと、ひとことの中のその言葉に、記事のペルソナの色を付ける（検索結果） */
+export function articleCard(c: Ctx, a: Article, words: string[] = []): string {
+  const marks: Keyword[] = words.map((word) => ({ word, color: a.persona_color || 'var(--accent)' }));
   const isNew = Date.now() - Date.parse(a.published_at) < NEW_DAYS * 864e5;
   return `
     <article class="card${isNew ? ' new' : ''}">
@@ -113,7 +121,7 @@ export function articleCard(c: Ctx, a: Article): string {
         <time datetime="${esc(a.published_at)}">${day(c, a.published_at)}</time>
       </div>
       <h2><a href="/a/${a.no}">${esc(a.title)}</a></h2>
-      <p class="comment">${linkify(a.editor_comment)}</p>
+      <p class="comment">${linkify(a.editor_comment, (t) => markKeywords(t, marks))}</p>
     </article>`;
 }
 

@@ -259,7 +259,7 @@ export async function searchPage(c: Ctx, keyword: string): Promise<{ html: strin
   const html = layout(c, { title, canonical: `${c.url.origin}/search`, personas, query: keyword, section: 'search', noindex: true }, `
     <section class="hero"><h1>${esc(title)}</h1><p>${esc(keyword ? c.t.searchCount(articles.length, articles.length >= SEARCH_MAX) : c.t.searchLead)}</p></section>
     <div class="layout">
-      <div>${articles.map((a) => articleCard(c, a)).join('') || (keyword ? `<p class="empty">${esc(c.t.noSearchResults)}</p>` : '')}</div>
+      <div>${articles.map((a) => articleCard(c, a, words)).join('') || (keyword ? `<p class="empty">${esc(c.t.noSearchResults)}</p>` : '')}</div>
       <aside>${keywordBox(c, popular, keyword)}${recentBox(c)}${productBox(c, c.t.homePicks, side)}</aside>
     </div>`);
   return { html, count: words.length ? articles.length : 0 };
