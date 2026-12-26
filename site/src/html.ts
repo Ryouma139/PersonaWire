@@ -18,17 +18,72 @@ export const safeUrl = (u: string | null | undefined): string | null => {
  * 編集コメントの中の http(s) の URL をリンクにする。ほかの文字はエスケープする。
  * 文末の句読点・閉じかっこはリンクに含めない。編集部が書いたリンクだが、検索エンジンの評価は渡さない（nofollow）
  */
-export function linkify(s: string): string {
+export function linkify(s: string, plain: (text: string) => string = esc): string {
   let out = '';
   let last = 0;
   for (const m of s.matchAll(/https?:\/\/[^\s<>"'（）「」『』【】、。]+/g)) {
     const text = m[0].replace(/[.,!?;:)\]]+$/, '');
     const href = safeUrl(text);
-    out += esc(s.slice(last, m.index));
+    out += plain(s.slice(last, m.index));
     out += href ? `<a href="${esc(href)}" target="_blank" rel="nofollow noopener noreferrer">${esc(text)}</a>` : esc(text);
     last = m.index + text.length;
   }
-  return out + esc(s.slice(last));
+  return out + plain(s.slice(last));
+}
+
+/*
+ * 編集部まとめの本文で、取り上げた記事のタイトルと同じ言葉に色を付ける（色は、その記事のペルソナの色）。
+ * 日本語は単語の区切りが無いので、本文とタイトルの両方にある、ひと続きの言葉を探す。
+ * 短すぎる言葉（「ということ」など）に付かないよう、KEYWORD_MIN 文字以上で、漢字・カタカナ・英数字を 2 文字以上含むものだけにする
+ */
+const KEYWORD_MIN = 4;
+const STRONG = /[\u4e00-\u9fff\u3005\u30a0-\u30ffA-Za-z0-9０-９Ａ-Ｚａ-ｚ]/g;
+/** 言葉の前後から外す文字（空白・句読点・かっこ。先頭のひらがなと、最後の助詞 1 文字も） */
+const trimKeyword = (w: string): string =>
+  w.replace(/^[\sぁ-ゖ、。・,.!?！？「」『』（）()【】〜~:：|｜/]+/, '').replace(/[\s、。・,.!?！？「」『』（）()【】〜~:：|｜/]+$/, '').replace(/[のにをはがとでもへや]$/, '');
+
+export interface Keyword {
+  word: string;
+  color: string;
+  title: string;
+}
+
+/** 本文と各記事のタイトルの両方にある言葉。長いものから並べる（重なったら長いほうを使う） */
+export function sharedKeywords(body: string, articles: Article[]): Keyword[] {
+  const found = new Map<string, Keyword>();
+  for (const a of articles) {
+    const t = a.title;
+    for (let i = 0; i < t.length; i++) {
+      // i から始まる、本文にもある最も長い言葉
+      let len = 0;
+      while (i + len < t.length && body.includes(t.slice(i, i + len + 1))) len++;
+      if (len < KEYWORD_MIN) continue;
+      const word = trimKeyword(t.slice(i, i + len));
+      if (word.length < KEYWORD_MIN || (word.match(STRONG)?.length ?? 0) < 2) continue;
+      if (!found.has(word)) found.set(word, { word, color: a.persona_color || 'var(--accent)', title: a.title });
+    }
+  }
+  // ほかの言葉の一部になっているものは外す
+  const words = [...found.values()].sort((x, y) => y.word.length - x.word.length);
+  return words.filter((k, i) => !words.slice(0, i).some((longer) => longer.word.includes(k.word)));
+}
+
+/** 文字をエスケープし、keywords の言葉を <mark> で囲む（長い言葉を先に探す） */
+export function markKeywords(s: string, keywords: Keyword[]): string {
+  if (!keywords.length) return esc(s);
+  let out = '';
+  let i = 0;
+  while (i < s.length) {
+    const k = keywords.find((x) => s.startsWith(x.word, i));
+    if (k) {
+      out += `<mark class="kw" style="--c:${esc(k.color)}" title="${esc(k.title)}">${esc(k.word)}</mark>`;
+      i += k.word.length;
+    } else {
+      out += esc(s[i]);
+      i++;
+    }
+  }
+  return out;
 }
 
 /** 日付（日本時間） */
@@ -251,6 +306,7 @@ nav.months a { font-size:12px; padding:3px 10px; }
 .card.digest.has-image { display:grid; grid-template-columns:200px minmax(0,1fr); gap:16px; align-items:start; }
 .digest-thumb { display:block; aspect-ratio:16/9; border-radius:8px; overflow:hidden; background:#e9e7e0; }
 .digest-thumb img { width:100%; height:100%; object-fit:cover; display:block; }
+mark.kw { --c:var(--accent); background:color-mix(in srgb, var(--c) 16%, transparent); color:inherit; border-bottom:2px solid var(--c); border-radius:2px; padding:0 1px; font-weight:700; }
 .digest-cover { display:block; width:100%; max-height:420px; object-fit:cover; border-radius:10px; margin:0 0 16px; background:#e9e7e0; }
 .more { margin:4px 0 0; text-align:center; }
 .linkcard { display:grid; grid-template-columns:180px minmax(0,1fr); gap:14px; background:var(--surface); border:1px solid var(--border); border-radius:10px; padding:12px; margin-bottom:12px; }
