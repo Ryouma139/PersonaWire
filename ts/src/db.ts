@@ -212,6 +212,9 @@ const dayStart = (day: string, add = 0): string => {
   return d.toISOString();
 };
 
+/** まとめの画像ファイルの最大の大きさ（Storage のバケット digest-images と同じ） */
+export const DIGEST_IMAGE_MAX = 3 * 1024 * 1024;
+
 export const db = {
   /** range を渡すと、その期間に収集した記事だけを、新しい順に最大 ARTICLE_LIMIT 件読む。capped は上限に達したか */
   async loadAll(range: FetchRange = { from: '', to: '' }): Promise<{ personas: Persona[]; items: Item[]; capped: boolean; products: Product[]; clicks: ClickStats; revenues: Revenue[]; activity: Activity[]; runs: CollectRun[] }> {
@@ -330,6 +333,21 @@ export const db = {
       if (ins.error) throw ins.error;
     }
     return digestId;
+  },
+
+  /**
+   * まとめの画像ファイルを Storage（digest-images）にアップロードし、公開 URL を返す。
+   * 名前は「年月/ランダムな ID.拡張子」にする（同じ名前で上書きしない）
+   */
+  async uploadDigestImage(file: File): Promise<string> {
+    const ext = ({ 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp', 'image/gif': 'gif' } as Record<string, string>)[file.type];
+    if (!ext) throw new Error('PNG・JPEG・WebP・GIF の画像を選んでください');
+    if (file.size > DIGEST_IMAGE_MAX) throw new Error('画像は 3 MB までにしてください');
+    const now = new Date();
+    const path = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}/${crypto.randomUUID()}.${ext}`;
+    const { error } = await supabase.storage.from('digest-images').upload(path, file, { contentType: file.type, cacheControl: '31536000', upsert: false });
+    if (error) throw error;
+    return supabase.storage.from('digest-images').getPublicUrl(path).data.publicUrl;
   },
 
   /** 公開する・下書きに戻す（管理者だけ）。公開日時は、初めて公開したときに DB が入れる */

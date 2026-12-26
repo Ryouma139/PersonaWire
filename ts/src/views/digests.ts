@@ -61,7 +61,11 @@ function edit(d?: Digest): void {
       <label class="field"><span>本文（公開するには ${MIN_BODY} 字以上。URL はリンクになります）</span><textarea name="body" rows="8" maxlength="5000">${ui.esc(d?.body ?? '')}</textarea></label>
       <div class="field"><span>画像のリンク（https。空なら、取り上げた記事の画像を 1 本目から順に探して使います）</span>
         <div class="digest-image">
-          <input name="image" type="url" inputmode="url" placeholder="https://…" value="${ui.esc(d?.imageUrl ?? '')}">
+          <div class="digest-image-inputs">
+            <input name="image" type="url" inputmode="url" placeholder="https://…" value="${ui.esc(d?.imageUrl ?? '')}">
+            <label class="btn btn-sm digest-upload">画像ファイルを選ぶ<input type="file" accept="image/png,image/jpeg,image/webp,image/gif" data-upload hidden></label>
+            <small class="muted">生成した画像なども使えます（PNG・JPEG・WebP・GIF、3 MB まで）。選ぶとアップロードして、上のリンクに入ります</small>
+          </div>
           <div class="digest-image-preview" data-preview></div>
         </div>
       </div>
@@ -110,6 +114,26 @@ function edit(d?: Digest): void {
   };
   showChosen();
   form.querySelector('input[name=image]')?.addEventListener('input', showPreview);
+  // 画像ファイルを選んだら、すぐ Storage にアップロードして、その URL を画像のリンクに入れる
+  form.querySelector<HTMLInputElement>('[data-upload]')?.addEventListener('change', (e) => {
+    const input = e.target as HTMLInputElement;
+    const file = input.files?.[0];
+    input.value = '';
+    if (!file) return;
+    const label = input.closest('label') as HTMLElement;
+    const submit = form.querySelector<HTMLButtonElement>('button[type=submit]');
+    label.classList.add('busy');
+    if (submit) submit.disabled = true;
+    void db.uploadDigestImage(file)
+      .then((url) => {
+        const field = form.querySelector<HTMLInputElement>('input[name=image]');
+        if (field) field.value = url;
+        showPreview();
+        ui.toast('画像をアップロードしました。「保存」で、まとめに付きます');
+      })
+      .catch((err) => ui.toast('アップロードできませんでした: ' + dbMessage(err), 'warn'))
+      .finally(() => { label.classList.remove('busy'); if (submit) submit.disabled = false; });
+  });
   form.addEventListener('change', (e) => {
     const el = e.target;
     if (!(el instanceof HTMLInputElement) || el.type !== 'checkbox' || !el.closest('[data-list]')) return;

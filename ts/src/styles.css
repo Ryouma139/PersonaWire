@@ -535,3 +535,8 @@ input[type=checkbox] { accent-color: var(--accent); }
 .digest-image { display: grid; grid-template-columns: minmax(0, 1fr) 160px; gap: 10px; align-items: start; }
 .digest-image-preview { display: flex; flex-direction: column; gap: 4px; }
 .digest-image-preview img { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 6px; border: 1px solid var(--border); background: var(--surface-2); }
+.digest-image-inputs { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
+.digest-image-inputs input[type=url] { width: 100%; }
+.digest-upload { cursor: pointer; }
+.digest-upload.busy { opacity: .6; pointer-events: none; }
+.digest-upload.busy::after { content: '…'; }
