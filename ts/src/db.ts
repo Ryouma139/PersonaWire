@@ -1,6 +1,6 @@
 /* Persona Wire — Supabase の表との読み書き（ペルソナ・記事・スコア・商品・操作ログ） */
 import { supabase } from './auth';
-import type { Activity, Asp, ClickDay, ClickStats, CollectRun, Revenue, RevenueSource, Item, ItemStatus, NotionDbName, Persona, PersonaId, Product, SourceKind, Verdict } from './types';
+import type { Activity, Asp, ClickDay, Digest, DigestStatus, SiteRef, ClickStats, CollectRun, Revenue, RevenueSource, Item, ItemStatus, NotionDbName, Persona, PersonaId, Product, SourceKind, Verdict } from './types';
 
 interface PersonaRow {
   id: string;
@@ -276,6 +276,54 @@ export const db = {
   /** ある月の売上をすべて消す */
   async deleteRevenues(month: string): Promise<void> {
     const { data, error } = await supabase.from('revenues').delete().eq('month', `${month}-01`).select('month');
+    if (error) throw error;
+    changed(data);
+  },
+
+  /** 編集部まとめと、書き先のサイト。まとめは新しく更新した順 */
+  async loadDigests(): Promise<{ sites: SiteRef[]; digests: Digest[] }> {
+    const [s, d] = await Promise.all([
+      supabase.from('sites').select('id, code, name').eq('active', true).order('code'),
+      supabase.from('digests').select('id, no, site_id, title, body, status, published_at, updated_at, digest_articles(article_id, position)').order('updated_at', { ascending: false }),
+    ]);
+    if (s.error) throw s.error;
+    if (d.error) throw d.error;
+    type Row = { id: string; no: number; site_id: string; title: string; body: string; status: DigestStatus; published_at: string | null; updated_at: string; digest_articles: Array<{ article_id: string; position: number }> };
+    return {
+      sites: s.data as SiteRef[],
+      digests: (d.data as Row[]).map((r) => ({
+        id: r.id, no: r.no, siteId: r.site_id, title: r.title, body: r.body, status: r.status, publishedAt: r.published_at, updatedAt: r.updated_at,
+        articleIds: [...r.digest_articles].sort((a, b) => a.position - b.position).map((x) => x.article_id),
+      })),
+    };
+  },
+
+  /** 編集部まとめを保存する（id が無ければ下書きで追加）。取り上げる記事も置き換える。まとめの id を返す */
+  async saveDigest(id: string | null, f: { siteId: string; title: string; body: string; articleIds: string[] }): Promise<string> {
+    const row = { site_id: f.siteId, title: f.title, body: f.body };
+    const { data, error } = id
+      ? await supabase.from('digests').update(row).eq('id', id).select('id')
+      : await supabase.from('digests').insert({ ...row, status: 'draft' }).select('id');
+    if (error) throw error;
+    const digestId = changed(data)[0].id as string;
+    const del = await supabase.from('digest_articles').delete().eq('digest_id', digestId);
+    if (del.error) throw del.error;
+    if (f.articleIds.length) {
+      const ins = await supabase.from('digest_articles').insert(f.articleIds.map((article_id, position) => ({ digest_id: digestId, article_id, position })));
+      if (ins.error) throw ins.error;
+    }
+    return digestId;
+  },
+
+  /** 公開する・下書きに戻す（管理者だけ）。公開日時は、初めて公開したときに DB が入れる */
+  async setDigestStatus(id: string, status: DigestStatus): Promise<void> {
+    const { data, error } = await supabase.from('digests').update({ status }).eq('id', id).select('id');
+    if (error) throw error;
+    changed(data);
+  },
+
+  async deleteDigest(id: string): Promise<void> {
+    const { data, error } = await supabase.from('digests').delete().eq('id', id).select('id');
     if (error) throw error;
     changed(data);
   },

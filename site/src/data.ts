@@ -52,6 +52,16 @@ export interface Article {
   persona_color: string | null;
 }
 
+/** 公開中の編集部まとめ（public_digests） */
+export interface Digest {
+  no: number;
+  title: string;
+  body: string;
+  published_at: string;
+  /** 取り上げた記事のうち、公開中のものの数 */
+  article_count: number;
+}
+
 export type Asp = 'amazon' | 'rakuten' | 'a8' | 'moshimo' | 'other';
 
 export interface Product {
@@ -105,6 +115,16 @@ export function api(env: Env) {
       (await get<{ published_at: string }>(`public_articles?select=published_at&${site}${personaHandle ? `&persona_handle=eq.${encodeURIComponent(personaHandle)}` : ''}&order=published_at.desc&limit=5000`)).map((r) => r.published_at),
     article: async (no: number) => (await get<Article>(`public_articles?select=${ARTICLE_COLS}&${site}&no=eq.${no}`))[0],
     products: () => get<Product>(`public_products?select=id,name,category,asp,url,image_url,price,persona_handles&${site}&order=name`),
+    /** 番号を指定して、公開記事を読む（順番は決めない） */
+    articlesByNo: async (nos: number[]) =>
+      nos.length ? get<Article>(`public_articles?select=${ARTICLE_COLS}&${site}&no=in.(${nos.filter((n) => Number.isInteger(n)).join(',')})`) : [],
+    /** 公開中の編集部まとめを新しい順に */
+    digests: (limit = 5) => get<Digest>(`public_digests?select=no,title,body,published_at,article_count&${site}&order=published_at.desc&limit=${limit}`),
+    digest: async (no: number) => (await get<Digest>(`public_digests?select=no,title,body,published_at,article_count&${site}&no=eq.${no}`))[0],
+    /** まとめで取り上げた公開記事の番号（並べる順） */
+    digestArticleNos: async (no: number) =>
+      (await get<{ article_no: number }>(`public_digest_articles?select=article_no&${site}&digest_no=eq.${no}&order=position,article_no`)).map((r) => r.article_no),
+
     /** 記事に手で紐づけた商品の ID */
     articleProductIds: async (no: number) =>
       (await get<{ product_id: string }>(`public_article_products?select=product_id&${site}&article_no=eq.${no}`)).map((r) => r.product_id),
@@ -132,12 +152,13 @@ export function api(env: Env) {
     },
 
     /** ページの表示を記録する（同じ人・同じページは 1 日 1 回。合言葉が合うときだけ DB が記録する） */
-    async recordPageView(page: string, articleNo: number | null, personaHandle: string | null, visitor: string): Promise<void> {
+    async recordPageView(page: string, articleNo: number | null, personaHandle: string | null, visitor: string, digestNo: number | null = null): Promise<void> {
       if (!env.CLICK_TOKEN) return;
       const res = await fetch(`${env.SUPABASE_URL}/rest/v1/rpc/record_page_view`, {
         method: 'POST',
         headers: { ...headers, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ page, site: env.SITE_CODE, visitor, token: env.CLICK_TOKEN, article_no: articleNo, persona_handle: personaHandle }),
+        // digest_no は、まとめのページのときだけ送る（20261226000000_digests.sql の前の record_page_view にも、そのまま送れるように）
+        body: JSON.stringify({ page, site: env.SITE_CODE, visitor, token: env.CLICK_TOKEN, article_no: articleNo, persona_handle: personaHandle, ...(digestNo ? { digest_no: digestNo } : {}) }),
       });
       if (!res.ok) throw new Error(`Supabase ${res.status}: ${await res.text()}`);
     },

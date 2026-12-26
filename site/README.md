@@ -12,7 +12,7 @@
 | `src/text.ts` | 文言の型（`Text`）と、日本語の文言 |
 | `src/index.ts` | Persona Wire の入口。`createSite({ text: ja })` |
 
-- ページ: トップ（`/`）、ペルソナ別（`/p/<handle>`）、記事（`/a/<no>`）、おすすめ商品（`/products`）、運営者情報（`/about`）、プライバシーポリシー（`/privacy`）、広告について（`/ad`）
+- ページ: TOP（`/`。編集部まとめと新着の記事 6 件）、記事紹介（`/articles`。公開記事の一覧。`?p=<handle>` でペルソナ、`?m=YYYY-MM` で月ごとに絞る。もとのペルソナ別のページ `/p/<handle>` はここへ転送）、編集部まとめ（`/d/<no>`）、記事（`/a/<no>`）、おすすめ商品（`/products`）、運営者情報（`/about`）、プライバシーポリシー（`/privacy`）、広告について（`/ad`）
 - ページの表示（PV）は `/v` に、商品のクリックは `/c` に知らせて数える。メール用のリンクは `/go/<商品ID>?s=email`（記録してから転送。Amazon は使えない）
 - Supabase には公開用の鍵（Publishable key）でつなぎ、公開用のビュー（`public_*`）と `record_click`・`record_page_view` だけを使う。Secret key は置かない
 - すべての応答にセキュリティヘッダーを付ける（`src/app.ts` の `securityHeaders()`）。ページで動くスクリプトは PV とクリックを数える `CLICK_SCRIPT` と、GA4 を使うときの `GA_SCRIPT`（`src/html.ts`）だけで、CSP にそのハッシュを入れている。ページにスクリプトや外部の読み込みを足すときは、CSP も直す（直さないとブラウザが止める）

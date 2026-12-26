@@ -10,13 +10,14 @@ import { bindCalendar, bindRange, calendarMonth, renderCalendar, renderRange } f
 import { revenueMonth, revenueTotal, setRevenueMonth } from './views/revenue';
 import { monthClicks, productsMonth, setProductsMonth } from './views/products';
 import { delivery } from './views/delivery';
+import { digestsView as digests } from './views/digests';
 import { personas } from './views/personas';
 import { products } from './views/products';
 import { notion } from './views/notion';
 import { site } from './views/site';
 import { revenue } from './views/revenue';
 
-const views = { dashboard, inbox, delivery, revenue, personas, products, notion, site } satisfies Record<string, View>;
+const views = { dashboard, inbox, digests, delivery, revenue, personas, products, notion, site } satisfies Record<string, View>;
 type RouteName = keyof typeof views;
 
 const root = ui.byId('view');

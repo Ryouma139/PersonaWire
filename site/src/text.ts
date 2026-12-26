@@ -11,6 +11,22 @@ export interface Text {
   font: string;
 
   all: string;
+  /** 記事紹介の、ペルソナで絞る項目の名前（読み上げ用） */
+  personaFilter: string;
+  /** ヘッダーの TOP・記事紹介 */
+  top: string;
+  articles: string;
+  articlesLead: string;
+  /** 編集部まとめ（TOP の見出し・まとめのページの印） */
+  digests: string;
+  noDigests: string;
+  /** まとめで取り上げた記事の数 */
+  digestCount: (n: number) => string;
+  /** まとめのページの、取り上げた記事の見出し */
+  digestArticles: string;
+  /** TOP の新着の記事の見出しと、記事紹介へのボタン */
+  latestArticles: string;
+  moreArticles: string;
   products: string;
   about: string;
   privacy: string;
@@ -104,6 +120,16 @@ export const ja: Text = {
   font: '"Noto Sans JP", system-ui, -apple-system, "Hiragino Sans", sans-serif',
 
   all: 'すべて',
+  personaFilter: 'テーマで絞り込む',
+  top: 'TOP',
+  articles: '記事紹介',
+  articlesLead: 'ニュースとSNSの話題から編集部が選んだ記事に、ひとことを添えて紹介しています。',
+  digests: '編集部まとめ',
+  noDigests: '編集部まとめは準備中です。',
+  digestCount: (n) => `記事 ${n} 本`,
+  digestArticles: 'このまとめで取り上げた記事',
+  latestArticles: '新着の記事',
+  moreArticles: '記事紹介をすべて見る',
   products: 'おすすめ商品',
   about: '運営者情報',
   privacy: 'プライバシーポリシー',

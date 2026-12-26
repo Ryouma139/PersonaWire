@@ -53,7 +53,7 @@ export function articleCard(c: Ctx, a: Article): string {
     <article class="card${isNew ? ' new' : ''}">
       <div class="meta">
         ${isNew ? `<span class="new-badge">${esc(c.t.newBadge)}</span>` : ''}
-        ${a.persona_name ? `<a class="persona" href="/p/${esc(a.persona_handle)}" style="--c:${esc(a.persona_color)}">${esc(a.persona_name)}</a>` : ''}
+        ${a.persona_name ? `<a class="persona" href="/articles?p=${encodeURIComponent(a.persona_handle ?? '')}" style="--c:${esc(a.persona_color)}">${esc(a.persona_name)}</a>` : ''}
         <span>${esc(c.t.kind[a.kind] ?? a.kind)} · ${esc(a.source_name)}</span>
         <time datetime="${esc(a.published_at)}">${day(c, a.published_at)}</time>
       </div>
@@ -116,7 +116,7 @@ if (box) {
   if (chips.children.length) box.hidden = false;
   box.querySelector('[data-clear-searches]').addEventListener('click', function () { try { localStorage.removeItem(KEY); } catch (_) {} box.hidden = true; });
 }
-function view() { if (d.pv) send('/v', { t: d.pv, a: d.a ? Number(d.a) : null, h: d.h || null }); }
+function view() { if (d.pv) send('/v', { t: d.pv, a: d.a ? Number(d.a) : null, h: d.h || null, d: d.d ? Number(d.d) : null }); }
 if (document.prerendering) document.addEventListener('prerenderingchange', view, { once: true }); else view();
 })();`;
 
@@ -170,10 +170,13 @@ export const gaId = (v: string | undefined): string | null => (v && /^G-[A-Z0-9]
 function pvAttrs(c: Ctx, o: PageOpts): string {
   if (o.noindex) return '';
   const path = c.url.pathname.replace(/\/+$/, '') || '/';
-  const fixed: Record<string, string> = { '/': 'home', '/products': 'products', '/about': 'about', '/privacy': 'privacy', '/ad': 'ad' };
+  const fixed: Record<string, string> = { '/': 'home', '/articles': 'articles', '/products': 'products', '/about': 'about', '/privacy': 'privacy', '/ad': 'ad' };
   const h = o.activeHandle ? ` data-h="${esc(o.activeHandle)}"` : '';
+  // 記事紹介をペルソナで絞ったときは、今までのペルソナのページと同じ 'persona' として数える
+  if (path === '/articles' && o.activeHandle) return ` data-pv="persona"${h}`;
   if (fixed[path]) return ` data-pv="${fixed[path]}"`;
-  if (path.startsWith('/p/')) return ` data-pv="persona"${h}`;
+  const dg = /^\/d\/(\d+)$/.exec(path);
+  if (dg) return ` data-pv="digest" data-d="${dg[1]}"`;
   const m = /^\/a\/(\d+)$/.exec(path);
   if (m) return ` data-pv="article" data-a="${m[1]}"${h}`;
   return '';
@@ -201,6 +204,9 @@ nav.personas { display:flex; gap:6px; overflow-x:auto; padding:0 0 12px; }
 nav.personas a { flex-shrink:0; text-decoration:none; font-size:13px; padding:5px 12px; border-radius:99px; border:1px solid var(--border); background:var(--bg); white-space:nowrap; }
 nav.personas a.on { background:var(--navy); color:#fff; border-color:var(--navy); }
 nav.months { padding:4px 0 0; }
+nav.filter { padding:4px 0 0; }
+nav.filter a { --c:var(--navy); }
+nav.filter a.on { background:var(--c); border-color:var(--c); }
 nav.months a { font-size:12px; padding:3px 10px; }
 .hero { padding:28px 0 8px; }
 .hero h1 { font-size:24px; line-height:1.4; margin:0 0 6px; }
@@ -216,6 +222,9 @@ nav.months a { font-size:12px; padding:3px 10px; }
 .card h2 a { text-decoration:none; }
 .card h2 a:hover { text-decoration:underline; }
 .card.new { border-color:var(--accent); box-shadow:inset 4px 0 0 var(--accent); }
+.digest-badge { font-size:10px; font-weight:700; letter-spacing:.04em; color:#fff; background:var(--navy); border-radius:4px; padding:1px 6px; }
+.card.digest { box-shadow:inset 4px 0 0 var(--navy); }
+.more { margin:4px 0 0; text-align:center; }
 .new-badge { font-size:10px; font-weight:700; letter-spacing:.04em; color:#fff; background:var(--accent); border-radius:4px; padding:1px 6px; }
 .meta { display:flex; flex-wrap:wrap; gap:4px 10px; font-size:12px; color:var(--text-2); align-items:center; }
 .persona { --c:var(--accent); color:var(--c); font-weight:700; text-decoration:none; }
@@ -276,7 +285,7 @@ export interface PageOpts {
   personas: Persona[];
   activeHandle?: string;
   /** ヘッダーで強調する、ペルソナ以外のページ */
-  section?: 'products' | 'search';
+  section?: 'top' | 'articles' | 'products' | 'search';
   /** 検索欄に入れておく文字（検索結果のページ） */
   query?: string;
   ogType?: 'website' | 'article';
@@ -317,8 +326,8 @@ ${o.noindex ? '<meta name="robots" content="noindex">' : ''}
     <button type="submit">${esc(t.searchButton)}</button>
   </form>
   <nav class="personas">
-    <a href="/" class="${o.activeHandle === undefined && !o.section ? 'on' : ''}">${esc(t.all)}</a>
-    ${o.personas.map((p) => `<a href="/p/${esc(p.handle)}" class="${o.activeHandle === p.handle ? 'on' : ''}">${esc(p.name)}</a>`).join('')}
+    <a href="/" class="${o.section === 'top' ? 'on' : ''}">${esc(t.top)}</a>
+    <a href="/articles" class="${o.section === 'articles' ? 'on' : ''}">${esc(t.articles)}</a>
     <a href="/products" class="${o.section === 'products' ? 'on' : ''}">${esc(t.products)}</a>
   </nav>
 </div></header>

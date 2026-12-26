@@ -1,5 +1,5 @@
 /* 各ページ。データを読んで HTML を返す。文言は c.t（サイトの言語）、サイトの名前などは c.site から取る */
-import type { Ctx, Persona, Product } from './data';
+import type { Ctx, Digest, Persona, Product } from './data';
 import { amazonStatement, articleCard, categoriesOf, day, esc, layout, linkify, productBox, productCard, safeUrl } from './html';
 
 /** そのペルソナ向けの商品（ペルソナ指定なしなら全商品）から最大 n 件。ペルソナ未指定の商品は誰にでも出す */
@@ -31,48 +31,104 @@ function selectedMonth(c: Ctx): { key: string; range: { from: string; to: string
 }
 
 /** 記事のある月の切り替え。記事が 1 件も無ければ出さない */
-function monthNav(c: Ctx, path: string, dates: string[], current: string | undefined): string {
+function monthNav(c: Ctx, handle: string | undefined, dates: string[], current: string | undefined): string {
   const counts = new Map<string, number>();
   for (const d of dates) counts.set(monthOf(d), (counts.get(monthOf(d)) ?? 0) + 1);
   if (!counts.size) return '';
   const link = (key: string | undefined, label: string): string =>
-    `<a href="${path}${key ? '?m=' + key : ''}" class="${current === key ? 'on' : ''}">${esc(label)}</a>`;
+    `<a href="${esc(articlesUrl(handle, key))}" class="${current === key ? 'on' : ''}">${esc(label)}</a>`;
   return `<nav class="personas months">${link(undefined, c.t.allMonths)}${[...counts]
     .sort(([a], [b]) => b.localeCompare(a))
     .map(([key, n]) => link(key, `${c.t.monthLabel(Number(key.slice(0, 4)), Number(key.slice(5)))} (${n})`))
     .join('')}</nav>`;
 }
 
-export async function home(c: Ctx): Promise<string> {
-  const month = selectedMonth(c);
-  const [personas, articles, dates, products] = await Promise.all([
-    c.db.personas(), c.db.articles(undefined, month ? MONTH_LIMIT : 30, month?.range), c.db.publishedDates(), c.db.products(),
+/** TOP に出す、編集部まとめと新着の記事の数 */
+const TOP_DIGESTS = 5;
+const TOP_ARTICLES = 6;
+
+/** 一覧に出す、まとめの本文の長さ（文字） */
+const DIGEST_EXCERPT = 140;
+
+/** 編集部まとめの一覧の 1 件 */
+function digestCard(c: Ctx, d: Digest): string {
+  const text = d.body.replace(/\s+/g, ' ').trim();
+  return `
+    <article class="card digest">
+      <div class="meta">
+        <span class="digest-badge">${esc(c.t.digests)}</span>
+        <time datetime="${esc(d.published_at)}">${day(c, d.published_at)}</time>
+        ${d.article_count ? `<span>${esc(c.t.digestCount(d.article_count))}</span>` : ''}
+      </div>
+      <h2><a href="/d/${d.no}">${esc(d.title)}</a></h2>
+      <p class="comment">${esc(text.length > DIGEST_EXCERPT ? text.slice(0, DIGEST_EXCERPT) + '…' : text)}</p>
+    </article>`;
+}
+
+/** TOP（/）。編集部まとめと、新着の記事を少しだけ出す。記事の一覧は /articles */
+export async function top(c: Ctx): Promise<string> {
+  const [personas, digests, articles, products] = await Promise.all([
+    c.db.personas(),
+    // まとめのビューが無い（migration 前）などで読めなくても、TOP は出す
+    c.db.digests(TOP_DIGESTS).catch((e) => { console.error('public_digests', e instanceof Error ? e.message : e); return [] as Digest[]; }),
+    c.db.articles(undefined, TOP_ARTICLES),
+    c.db.products(),
   ]);
   const side = pickProducts(products, undefined, 3).map((p) => productCard(c, p, 'side'));
-  return layout(c, { canonical: c.url.origin + '/', personas }, `
+  return layout(c, { canonical: c.url.origin + '/', personas, section: 'top' }, `
     <section class="hero"><h1>${esc(c.site.tagline)}</h1><p>${esc(c.t.heroLead)}</p></section>
-    ${monthNav(c, '/', dates, month?.key)}
     <div class="layout">
-      <div>${articles.map((a) => articleCard(c, a)).join('') || `<p class="empty">${esc(month ? c.t.noMonthArticles : c.t.noArticles)}</p>`}</div>
+      <div>
+        <section><h2 class="cat">${esc(c.t.digests)}</h2>${digests.map((d) => digestCard(c, d)).join('') || `<p class="empty">${esc(c.t.noDigests)}</p>`}</section>
+        <section><h2 class="cat">${esc(c.t.latestArticles)}</h2>${articles.map((a) => articleCard(c, a)).join('') || `<p class="empty">${esc(c.t.noArticles)}</p>`}
+          ${articles.length ? `<p class="more"><a class="btn" href="/articles">${esc(c.t.moreArticles)} →</a></p>` : ''}</section>
+      </div>
       <aside>${productBox(c, c.t.homePicks, side)}</aside>
     </div>`);
 }
 
-export async function personaPage(c: Ctx, handle: string): Promise<string | null> {
+/** 記事紹介の URL。ペルソナ（?p=）と月（?m=）で絞る */
+export const articlesUrl = (handle?: string, month?: string): string => {
+  const q = new URLSearchParams();
+  if (handle) q.set('p', handle);
+  if (month) q.set('m', month);
+  const qs = q.toString();
+  return '/articles' + (qs ? '?' + qs : '');
+};
+
+/** 記事紹介のペルソナの切り替え（すべて / 各ペルソナ）。切り替えると月の絞り込みは外す */
+function personaFilter(c: Ctx, personas: Persona[], current: string | undefined): string {
+  if (!personas.length) return '';
+  const link = (handle: string | undefined, label: string, color?: string): string =>
+    `<a href="${esc(articlesUrl(handle))}" class="${current === handle ? 'on' : ''}"${color ? ` style="--c:${esc(color)}"` : ''}>${esc(label)}</a>`;
+  return `<nav class="personas filter" aria-label="${esc(c.t.personaFilter)}">${link(undefined, c.t.all)}${personas.map((p) => link(p.handle, p.name, p.color)).join('')}</nav>`;
+}
+
+/**
+ * 記事紹介（/articles）。公開記事の一覧（もとのトップ）。
+ * ?p=<handle> でペルソナ、?m=YYYY-MM で月ごとに絞る（両方も可）。知らないペルソナは、絞らずに出す
+ */
+export async function articlesPage(c: Ctx): Promise<string> {
   const month = selectedMonth(c);
-  const [personas, articles, dates, products] = await Promise.all([
-    c.db.personas(), c.db.articles(handle, month ? MONTH_LIMIT : 30, month?.range), c.db.publishedDates(handle), c.db.products(),
+  const personas = await c.db.personas();
+  const p = personas.find((x) => x.handle === c.url.searchParams.get('p'));
+  const handle = p?.handle;
+  const [articles, dates, products] = await Promise.all([
+    c.db.articles(handle, month ? MONTH_LIMIT : 30, month?.range), c.db.publishedDates(handle), c.db.products(),
   ]);
-  const p = personas.find((x) => x.handle === handle);
-  if (!p) return null;
-  const path = `/p/${encodeURIComponent(handle)}`;
-  const side = pickProducts(products, handle, 3).map((pr) => productCard(c, pr, 'side', { personaHandle: handle }));
-  return layout(c, { title: p.name, description: p.description, canonical: c.url.origin + path, personas, activeHandle: handle }, `
-    <section class="hero"><h1>${esc(c.t.personaHero(p.name))}</h1><p>${esc(p.description)}</p></section>
-    ${monthNav(c, path, dates, month?.key)}
+  const side = pickProducts(products, handle, 3).map((pr) => productCard(c, pr, 'side', handle ? { personaHandle: handle } : {}));
+  return layout(c, {
+    title: p ? c.t.personaHero(p.name) : c.t.articles,
+    description: p ? p.description : c.t.articlesLead,
+    canonical: c.url.origin + articlesUrl(handle),
+    personas, section: 'articles', activeHandle: handle,
+  }, `
+    <section class="hero"><h1>${esc(p ? c.t.personaHero(p.name) : c.t.articles)}</h1><p>${esc(p ? p.description : c.t.articlesLead)}</p></section>
+    ${personaFilter(c, personas, handle)}
+    ${monthNav(c, handle, dates, month?.key)}
     <div class="layout">
-      <div>${articles.map((a) => articleCard(c, a)).join('') || `<p class="empty">${esc(month ? c.t.noMonthArticles : c.t.noPersonaArticles)}</p>`}</div>
-      <aside>${productBox(c, c.t.personaPicks(p.name), side)}</aside>
+      <div>${articles.map((a) => articleCard(c, a)).join('') || `<p class="empty">${esc(month ? c.t.noMonthArticles : p ? c.t.noPersonaArticles : c.t.noArticles)}</p>`}</div>
+      <aside>${productBox(c, p ? c.t.personaPicks(p.name) : c.t.homePicks, side)}</aside>
     </div>`);
 }
 
@@ -91,11 +147,11 @@ export async function articlePage(c: Ctx, no: number): Promise<string | null> {
   const chosen = linked.map((id) => products.find((p) => p.id === id)).filter((p): p is Product => !!p);
   const cards = chosen.map((p) => productCard(c, p, 'article', { articleNo: a.no, personaHandle: handle }));
 
-  return layout(c, { title: a.title, description: a.editor_comment, canonical: `${c.url.origin}/a/${a.no}`, personas, activeHandle: handle, ogType: 'article' }, `
+  return layout(c, { title: a.title, description: a.editor_comment, canonical: `${c.url.origin}/a/${a.no}`, personas, activeHandle: handle, section: 'articles', ogType: 'article' }, `
     <div class="layout detail">
       <article class="full">
         <div class="meta">
-          ${a.persona_name ? `<a class="persona" href="/p/${esc(a.persona_handle)}" style="--c:${esc(a.persona_color)}">${esc(a.persona_name)}</a>` : ''}
+          ${a.persona_name ? `<a class="persona" href="${esc(articlesUrl(a.persona_handle ?? undefined))}" style="--c:${esc(a.persona_color)}">${esc(a.persona_name)}</a>` : ''}
           <span>${esc(a.category)}</span><time datetime="${esc(a.published_at)}">${day(c, a.published_at)}</time>
         </div>
         <h1>${esc(a.title)}</h1>
@@ -221,4 +277,24 @@ function keywordBox(c: Ctx, keywords: string[], current: string): string {
 function recentBox(c: Ctx): string {
   return `<section class="keywords" id="recent-searches" hidden><h3>${esc(c.t.recentSearches)}</h3><div class="chips"></div>
     <button type="button" class="clear" data-clear-searches>${esc(c.t.clearRecentSearches)}</button></section>`;
+}
+
+/** 編集部まとめ（/d/<番号>）。本文と、取り上げた記事を出す */
+export async function digestPage(c: Ctx, no: number): Promise<string | null> {
+  const d = await c.db.digest(no).catch(() => undefined);
+  if (!d) return null;
+  const [personas, nos, products] = await Promise.all([c.db.personas(), c.db.digestArticleNos(no), c.db.products()]);
+  const found = await c.db.articlesByNo(nos);
+  const articles = nos.map((n) => found.find((a) => a.no === n)).filter((a): a is NonNullable<typeof a> => !!a);
+  const side = pickProducts(products, undefined, 3).map((p) => productCard(c, p, 'side'));
+  return layout(c, { title: d.title, description: d.body, canonical: `${c.url.origin}/d/${d.no}`, personas, section: 'top', ogType: 'article' }, `
+    <div class="layout detail">
+      <article class="full">
+        <div class="meta"><span class="digest-badge">${esc(c.t.digests)}</span><time datetime="${esc(d.published_at)}">${day(c, d.published_at)}</time></div>
+        <h1>${esc(d.title)}</h1>
+        <div class="editor"><b>${esc(c.t.digests)}</b><p>${linkify(d.body)}</p></div>
+      </article>
+      ${articles.length ? `<section class="related"><h2 class="cat">${esc(c.t.digestArticles)}</h2>${articles.map((a) => articleCard(c, a)).join('')}</section>` : ''}
+      <aside>${productBox(c, c.t.homePicks, side)}</aside>
+    </div>`);
 }

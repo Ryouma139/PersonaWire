@@ -23,6 +23,7 @@
 | [migrations/20261220000000_page_views.sql](migrations/20261220000000_page_views.sql) | 公開サイトの PV（`page_views`）。同じ人・同じページは 1 日 1 回、合言葉が合うときだけ記録する `record_page_view`。集計 `daily_page_views`（日 × サイト）、`page_view_day_counts`（日 × サイト × ページ × 記事 × ペルソナ）、`article_view_counts`（記事ごと）。読むのはメンバーだけ |
 | [migrations/20261223000000_site_searches.sql](migrations/20261223000000_site_searches.sql) | 公開サイトの検索キーワード（`site_searches`）。同じ人・同じキーワードは 1 日 1 回、合言葉が合うときだけ記録する `record_search`。集計 `search_keyword_counts`（サイト × キーワードの 30 日・累計・最後の件数）。読むのはメンバーだけ |
 | [migrations/20261223010000_public_search_keywords.sql](migrations/20261223010000_public_search_keywords.sql) | 検索ページの「よく検索されている言葉」（`public_search_keywords`）。直近 30 日、記事が見つかり 2 人以上が検索した言葉だけを、公開用の鍵で読めるようにする |
+| [migrations/20261226000000_digests.sql](migrations/20261226000000_digests.sql) | 編集部まとめ（`digests`、取り上げる記事 `digest_articles`）。下書きは編集者も書ける、公開・公開中の修正は管理者だけ。公開用のビュー `public_digests`・`public_digest_articles`。PV のページの種類に `articles`（記事紹介）・`digest`（まとめ）を足し、`record_page_view` に `digest_no` を足す |
 | [seed.sql](seed.sql) | 開発用のサンプルデータ（ペルソナ 5 件、記事 14 件、スコア 70 件）。`ts/src/store.ts` の初期データから自動生成。何度実行しても重複しない |
 
 ## 適用のしかた

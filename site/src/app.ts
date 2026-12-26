@@ -1,8 +1,10 @@
 /* 公開サイトの共通の Worker（Cloudflare Workers）。各サイトは createSite() に言語の文言と見た目を渡して使う
  *   Persona Wire（日本語）: site/src/index.ts、海外の旅行者向け（英語）: site_adoutor/src/index.ts
  *
- *   /               トップ（新着の公開記事）
- *   /p/<handle>     ペルソナ別のページ
+ *   /               TOP（編集部まとめと、新着の記事を少し）
+ *   /articles       記事紹介（公開記事の一覧。?p=<handle> でペルソナ、?m=YYYY-MM で月ごとに絞る）
+ *   /d/<番号>       編集部まとめ（本文と、取り上げた記事）
+ *   /p/<handle>     もとのペルソナ別のページ。/articles?p=<handle> へ転送する（301）
  *   /a/<番号>       記事ページ（編集部のひとこと・要約の引用・出典・関連商品）
  *   /products       おすすめ商品の一覧
  *   /search?q=      検索（編集部のひとことを探す）。キーワードを DB に記録する（同じ人・同じキーワードは 1 日 1 回。ロボットなどは記録しない）
@@ -20,7 +22,7 @@
  */
 import { api, type Api, type Ctx, type Env } from './data';
 import { CLICK_SCRIPT, GA_SCRIPT, gaId } from './html';
-import { aboutPage, adPage, articlePage, home, notFound, personaPage, privacyPage, productsPage, searchKeyword, searchPage } from './pages';
+import { aboutPage, adPage, articlePage, articlesPage, articlesUrl, digestPage, notFound, privacyPage, productsPage, searchKeyword, searchPage, top } from './pages';
 import type { Text } from './text';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -74,19 +76,21 @@ async function clickBeacon(request: Request, env: Env, db: Api, url: URL): Promi
   return new Response(null, { status: 204 });
 }
 
-const PAGES = new Set(['home', 'persona', 'article', 'products', 'about', 'privacy', 'ad']);
+const PAGES = new Set(['home', 'articles', 'persona', 'article', 'digest', 'products', 'about', 'privacy', 'ad']);
 
 /** POST /v: ページの表示を数える。数えない表示（ロボット・自分たち・合言葉が無い）は、何もせずに 204 を返す */
 async function viewBeacon(request: Request, env: Env, db: Api, url: URL): Promise<Response> {
   const origin = request.headers.get('Origin');
   if (origin && origin !== url.origin) return new Response(null, { status: 403 });
-  const b = (await request.json().catch(() => null)) as { t?: unknown; a?: unknown; h?: unknown } | null;
+  const b = (await request.json().catch(() => null)) as { t?: unknown; a?: unknown; h?: unknown; d?: unknown } | null;
   if (!b || typeof b.t !== 'string' || !PAGES.has(b.t)) return new Response(null, { status: 400 });
+  const digestNo = typeof b.d === 'number' && Number.isInteger(b.d) && b.d > 0 ? b.d : null;
+  if (b.t === 'digest' && !digestNo) return new Response(null, { status: 400 });
   const articleNo = typeof b.a === 'number' && Number.isInteger(b.a) && b.a > 0 ? b.a : null;
   const handle = typeof b.h === 'string' && HANDLE.test(b.h) ? b.h : null;
   if ((b.t === 'article' && !articleNo) || (b.t === 'persona' && !handle)) return new Response(null, { status: 400 });
   const visitor = await visitorOf(request, env);
-  if (visitor) await db.recordPageView(b.t, articleNo, handle, visitor);
+  if (visitor) await db.recordPageView(b.t, articleNo, handle, visitor, b.t === 'digest' ? digestNo : null);
   return new Response(null, { status: 204 });
 }
 
@@ -115,11 +119,13 @@ async function search(c: Ctx, request: Request): Promise<Response> {
 }
 
 async function sitemap(db: Api, url: URL): Promise<Response> {
-  const [personas, articles] = await Promise.all([db.personas(), db.articles(undefined, 1000)]);
+  const [personas, articles, digests] = await Promise.all([db.personas(), db.articles(undefined, 1000), db.digests(1000).catch(() => [])]);
   const urls = [
     `${url.origin}/`,
+    `${url.origin}/articles`,
+    ...digests.map((d) => `${url.origin}/d/${d.no}`),
     `${url.origin}/products`,
-    ...personas.map((p) => `${url.origin}/p/${encodeURIComponent(p.handle)}`),
+    ...personas.map((p) => `${url.origin}${articlesUrl(p.handle)}`),
     ...articles.map((a) => `${url.origin}/a/${a.no}`),
   ];
   const body = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.map((u) => `  <url><loc>${u}</loc></url>`).join('\n')}\n</urlset>`;
@@ -212,15 +218,22 @@ async function handle(opts: SiteOptions, request: Request, env: Env): Promise<Re
     if (!site) throw new Error(`サイト ${env.SITE_CODE} が DB（sites）に無いか、無効です`);
     const c: Ctx = { env, db, url, site, t, theme: opts.theme ?? '', ga: gaId(env.GA_MEASUREMENT_ID), consent: !!opts.consent };
 
-    if (path === '/') return html(await home(c));
+    if (path === '/') return html(await top(c));
+    if (path === '/articles') return html(await articlesPage(c));
     if (path === '/products') return html(await productsPage(c));
     if (path === '/search') return await search(c, request);
     if (path === '/about') return html(await aboutPage(c));
     if (path === '/privacy') return html(await privacyPage(c));
     if (path === '/ad') return html(await adPage(c));
+    // もとのペルソナ別のページは、記事紹介をそのペルソナで絞ったページへ（月の絞り込みも引き継ぐ）
     m = /^\/p\/([^/]+)$/.exec(path);
     if (m && HANDLE.test(decodeURIComponent(m[1]))) {
-      const page = await personaPage(c, decodeURIComponent(m[1]));
+      const month = url.searchParams.get('m') ?? undefined;
+      return new Response(null, { status: 301, headers: { Location: articlesUrl(decodeURIComponent(m[1]), month && /^\d{4}-\d{2}$/.test(month) ? month : undefined), 'Cache-Control': 'public, max-age=86400' } });
+    }
+    m = /^\/d\/(\d{1,12})$/.exec(path);
+    if (m) {
+      const page = await digestPage(c, Number(m[1]));
       if (page) return html(page);
     }
     m = /^\/a\/(\d{1,12})$/.exec(path);

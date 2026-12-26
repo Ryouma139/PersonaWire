@@ -208,6 +208,29 @@ export interface ClickStats {
   daily: Array<{ day: string; clicks: number }>;
 }
 
+/** 公開サイト（DB の sites）。編集部まとめを書くサイトを選ぶのに使う */
+export interface SiteRef {
+  id: string;
+  code: string;
+  name: string;
+}
+
+export type DigestStatus = 'draft' | 'published';
+
+/** 編集部まとめ。公開サイトの TOP に出し、/d/<no> で読める */
+export interface Digest {
+  id: string;
+  no: number;
+  siteId: string;
+  title: string;
+  body: string;
+  status: DigestStatus;
+  publishedAt: string | null;
+  updatedAt: string;
+  /** 取り上げる記事の id（並べる順） */
+  articleIds: string[];
+}
+
 export interface AppState {
   personas: Persona[];
   items: Item[];

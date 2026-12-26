@@ -522,3 +522,12 @@ input[type=checkbox] { accent-color: var(--accent); }
 /* 売上: カレンダーで選んだ月の行と、絞り込み中の表示 */
 .table tr.row-on td { background: var(--surface-2); }
 .filter-note { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text-2); margin: 0 0 8px; }
+
+/* 編集部まとめ: 取り上げる記事の選択 */
+.digest-chosen { margin: 8px 0; padding-left: 22px; font-size: 13px; }
+.digest-chosen li { margin: 2px 0; }
+.digest-chosen[hidden] { display: none; }
+.digest-pick { display: flex; flex-direction: column; gap: 4px; max-height: 240px; overflow-y: auto; border: 1px solid var(--border); border-radius: 6px; padding: 8px 10px; margin-top: 6px; }
+.digest-pick .check { display: flex; }
+.digest-pick .check[hidden] { display: none; }
+.digest-pick .check small { margin-left: auto; flex-shrink: 0; }
