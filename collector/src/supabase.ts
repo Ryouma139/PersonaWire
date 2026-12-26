@@ -12,6 +12,8 @@ export interface Env {
   PURGE_REJECTED_DAYS?: string;
   /** 1 回の実行で、元記事の概要を取りに行く記事の数 */
   EXCERPT_LIMIT?: string;
+  /** 1 回の実行で、画像を取りに行く記事の最大数（YouTube は数えない） */
+  IMAGE_LIMIT?: string;
   /** 1 回の実行で外部に通信できる回数。無料プランは 50。有料プランにしたら上げる */
   SUBREQUEST_LIMIT?: string;
   ALLOWED_ORIGINS?: string;

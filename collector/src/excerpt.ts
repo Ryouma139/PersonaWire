@@ -22,7 +22,7 @@ export function findDescription(html: string): string {
 }
 
 /** ページの先頭部分だけを読む。</head> が見つかるか、MAX_BYTES に達したら打ち切る */
-async function readHead(f: Fetch, url: string): Promise<string> {
+export async function readHead(f: Fetch, url: string): Promise<string> {
   const res = await f(url, {
     headers: { 'User-Agent': 'Mozilla/5.0 (compatible; PersonaWireCollector/0.1)', Accept: 'text/html' },
     redirect: 'follow',

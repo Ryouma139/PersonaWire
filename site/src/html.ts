@@ -63,6 +63,30 @@ export function articleCard(c: Ctx, a: Article): string {
 }
 
 /**
+ * 画像つきのリンクカード（編集部まとめで取り上げた記事）。画像は元のサイトのものをそのまま出す（このサイトには置かない）。
+ * カード全体は記事ページへのリンク。出典名の横に、元の記事へのリンクも置く。画像が無ければ、種類（ニュース・YouTube など）の印を出す
+ */
+export function linkCard(c: Ctx, a: Article): string {
+  const img = safeUrl(a.image_url);
+  const href = safeUrl(a.url);
+  const kind = c.t.kind[a.kind] ?? a.kind;
+  return `
+    <article class="linkcard">
+      <a class="lc-thumb${a.kind === 'YOUTUBE' ? ' video' : ''}" href="/a/${a.no}" tabindex="-1" aria-hidden="true">
+        ${img ? `<img src="${esc(img)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : `<span>${esc(kind)}</span>`}
+      </a>
+      <div class="lc-body">
+        <div class="meta">
+          ${a.persona_name ? `<span class="persona" style="--c:${esc(a.persona_color)}">${esc(a.persona_name)}</span>` : ''}
+          <span>${esc(kind)} · ${href ? `<a href="${esc(href)}" target="_blank" rel="noopener">${esc(a.source_name)} ↗</a>` : esc(a.source_name)}</span>
+        </div>
+        <h3><a href="/a/${a.no}">${esc(a.title)}</a></h3>
+        <p>${esc(a.editor_comment.replace(/\s+/g, ' ').slice(0, 90))}${a.editor_comment.length > 90 ? '…' : ''}</p>
+      </div>
+    </article>`;
+}
+
+/**
  * 商品カード。リンク先はアフィリエイトのリンクそのもの（転送で隠さない）。
  * クリックは、下の CLICK_SCRIPT がこっそり /c に知らせて数える（数えられなくても、リンクはそのまま動く）
  */
@@ -225,6 +249,17 @@ nav.months a { font-size:12px; padding:3px 10px; }
 .digest-badge { font-size:10px; font-weight:700; letter-spacing:.04em; color:#fff; background:var(--navy); border-radius:4px; padding:1px 6px; }
 .card.digest { box-shadow:inset 4px 0 0 var(--navy); }
 .more { margin:4px 0 0; text-align:center; }
+.linkcard { display:grid; grid-template-columns:180px minmax(0,1fr); gap:14px; background:var(--surface); border:1px solid var(--border); border-radius:10px; padding:12px; margin-bottom:12px; }
+.linkcard:hover { border-color:var(--accent); }
+.lc-thumb { position:relative; display:flex; align-items:center; justify-content:center; aspect-ratio:16/9; border-radius:8px; overflow:hidden; background:#e9e7e0; text-decoration:none; }
+.lc-thumb img { width:100%; height:100%; object-fit:cover; }
+.lc-thumb span { font-size:12px; font-weight:700; color:var(--text-2); }
+.lc-thumb.video::after { content:'▶'; position:absolute; width:36px; height:36px; border-radius:50%; background:rgba(0,0,0,.6); color:#fff; font-size:14px; display:flex; align-items:center; justify-content:center; padding-left:3px; box-sizing:border-box; }
+.lc-body h3 { font-size:15px; line-height:1.5; margin:4px 0; }
+.lc-body h3 a { text-decoration:none; }
+.lc-body h3 a:hover { text-decoration:underline; }
+.lc-body p { margin:0; font-size:13px; color:var(--text-2); overflow-wrap:anywhere; }
+.lc-body .meta a { color:inherit; }
 .new-badge { font-size:10px; font-weight:700; letter-spacing:.04em; color:#fff; background:var(--accent); border-radius:4px; padding:1px 6px; }
 .meta { display:flex; flex-wrap:wrap; gap:4px 10px; font-size:12px; color:var(--text-2); align-items:center; }
 .persona { --c:var(--accent); color:var(--c); font-weight:700; text-decoration:none; }
@@ -274,6 +309,8 @@ footer.site p { margin:4px 0; }
   .layout { grid-template-columns:minmax(0,1fr); }
   .layout.detail { grid-template-areas:"main" "side" "rel"; grid-template-rows:auto; }
   .layout.detail > aside:not(:empty) { margin-top:24px; }
+  .linkcard { grid-template-columns:110px minmax(0,1fr); gap:10px; padding:10px; }
+  .lc-body p { display:none; }
   .hero h1, article.full h1 { font-size:20px; }
 }`;
 

@@ -50,6 +50,8 @@ export interface Article {
   persona_code: string | null;
   persona_name: string | null;
   persona_color: string | null;
+  /** 元記事の画像（https）。編集部まとめのページでだけ読む（digestArticles） */
+  image_url?: string | null;
 }
 
 /** 公開中の編集部まとめ（public_digests） */
@@ -115,9 +117,16 @@ export function api(env: Env) {
       (await get<{ published_at: string }>(`public_articles?select=published_at&${site}${personaHandle ? `&persona_handle=eq.${encodeURIComponent(personaHandle)}` : ''}&order=published_at.desc&limit=5000`)).map((r) => r.published_at),
     article: async (no: number) => (await get<Article>(`public_articles?select=${ARTICLE_COLS}&${site}&no=eq.${no}`))[0],
     products: () => get<Product>(`public_products?select=id,name,category,asp,url,image_url,price,persona_handles&${site}&order=name`),
-    /** 番号を指定して、公開記事を読む（順番は決めない） */
-    articlesByNo: async (nos: number[]) =>
-      nos.length ? get<Article>(`public_articles?select=${ARTICLE_COLS}&${site}&no=in.(${nos.filter((n) => Number.isInteger(n)).join(',')})`) : [],
+    /**
+     * 編集部まとめで取り上げた記事を、画像つきで読む（順番は決めない）。
+     * 画像の列が無い（20261227000000_article_images.sql の前）ときは、画像なしで読み直す
+     */
+    digestArticles: async (nos: number[]): Promise<Article[]> => {
+      const list = nos.filter((n) => Number.isInteger(n));
+      if (!list.length) return [];
+      const q = (cols: string) => get<Article>(`public_articles?select=${cols}&${site}&no=in.(${list.join(',')})`);
+      return q(`${ARTICLE_COLS},image_url`).catch(() => q(ARTICLE_COLS));
+    },
     /** 公開中の編集部まとめを新しい順に */
     digests: (limit = 5) => get<Digest>(`public_digests?select=no,title,body,published_at,article_count&${site}&order=published_at.desc&limit=${limit}`),
     digest: async (no: number) => (await get<Digest>(`public_digests?select=no,title,body,published_at,article_count&${site}&no=eq.${no}`))[0],

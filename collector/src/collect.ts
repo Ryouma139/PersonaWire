@@ -2,6 +2,7 @@
 import { safeUrl, type Candidate, type Source } from './candidate';
 import { Budget, RESERVED_FOR_FINISH } from './budget';
 import { fillExcerpts } from './excerpt';
+import { fillImages } from './image';
 import { notionCandidates } from './notion';
 import { rssCandidates } from './rss';
 import { inList, rest, type Env, type Rest } from './supabase';
@@ -34,6 +35,8 @@ export interface Summary {
   /** 要約が空の記事に、元記事の概要を取りに行った件数と、取れた件数 */
   excerptTried: number;
   excerptFilled: number;
+  imageTried: number;
+  imageFilled: number;
   /** この実行で外部に通信した回数（実行履歴の更新を含む） */
   subrequests: number;
   sources: SourceReport[];
@@ -75,7 +78,7 @@ export async function collect(env: Env, trigger: 'cron' | 'manual', budget = new
   const db = rest(env, budget.fetch);
   const [run] = await db.insert<{ id: number }>('collect_runs', { trigger }, { select: 'id' });
   const limit = Number(env.DAILY_LIMIT ?? 100);
-  const summary: Summary = { ok: true, inserted: 0, skipped: 0, usedToday: 0, limit, purged: 0, excerptTried: 0, excerptFilled: 0, subrequests: 0, sources: [], message: '' };
+  const summary: Summary = { ok: true, inserted: 0, skipped: 0, usedToday: 0, limit, purged: 0, excerptTried: 0, excerptFilled: 0, imageTried: 0, imageFilled: 0, subrequests: 0, sources: [], message: '' };
 
   try {
     summary.usedToday = await db.count(`articles?select=id&source_id=not.is.null&created_at=gte.${encodeURIComponent(jstMidnight())}`);
@@ -197,6 +200,18 @@ export async function collect(env: Env, trigger: 'cron' | 'manual', budget = new
     summary.message += ` / 概要の取得に失敗: ${e instanceof Error ? e.message : String(e)}`;
   }
 
+  // 公開中の記事に、元記事の画像を入れる（編集部まとめのカード用。公開の新しい順に）。収集が失敗しても行う。
+  // 件数は IMAGE_LIMIT まで。数え方は概要と同じ（YouTube は通信しないので数えない）
+  try {
+    const room = Math.min(Number(env.IMAGE_LIMIT ?? 5), budget.left - 2 - RESERVED_FOR_FINISH);
+    const r = await fillImages(db, room, budget.fetch);
+    summary.imageTried = r.tried;
+    summary.imageFilled = r.filled;
+    if (r.tried) summary.message += `、画像 ${r.filled}/${r.tried} 件を取得`;
+  } catch (e) {
+    summary.message += ` / 画像の取得に失敗: ${e instanceof Error ? e.message : String(e)}`;
+  }
+
   // 却下して日数がたった記事を削除する。収集が失敗しても行う
   const days = Number(env.PURGE_REJECTED_DAYS ?? 5);
   try {
@@ -220,6 +235,8 @@ export async function collect(env: Env, trigger: 'cron' | 'manual', budget = new
     purged: summary.purged,
     excerpt_tried: summary.excerptTried,
     excerpt_filled: summary.excerptFilled,
+    // 画像の列は 20261227000000_article_images.sql で足すので、取りに行ったときだけ書く（SQL の前でも履歴を残せるように）
+    ...(summary.imageTried ? { image_tried: summary.imageTried, image_filled: summary.imageFilled } : {}),
     message: [summary.message, ...errors].filter(Boolean).join(' / ').slice(0, 2000),
     detail: { sources: summary.sources, usedToday: summary.usedToday, limit, subrequests: budget.used + 1, subrequestLimit: budget.limit },
   });

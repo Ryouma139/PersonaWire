@@ -1,6 +1,6 @@
 /* 各ページ。データを読んで HTML を返す。文言は c.t（サイトの言語）、サイトの名前などは c.site から取る */
 import type { Ctx, Digest, Persona, Product } from './data';
-import { amazonStatement, articleCard, categoriesOf, day, esc, layout, linkify, productBox, productCard, safeUrl } from './html';
+import { amazonStatement, articleCard, linkCard, categoriesOf, day, esc, layout, linkify, productBox, productCard, safeUrl } from './html';
 
 /** そのペルソナ向けの商品（ペルソナ指定なしなら全商品）から最大 n 件。ペルソナ未指定の商品は誰にでも出す */
 function pickProducts(products: Product[], handle: string | undefined, n: number, exclude: string[] = []): Product[] {
@@ -284,7 +284,7 @@ export async function digestPage(c: Ctx, no: number): Promise<string | null> {
   const d = await c.db.digest(no).catch(() => undefined);
   if (!d) return null;
   const [personas, nos, products] = await Promise.all([c.db.personas(), c.db.digestArticleNos(no), c.db.products()]);
-  const found = await c.db.articlesByNo(nos);
+  const found = await c.db.digestArticles(nos);
   const articles = nos.map((n) => found.find((a) => a.no === n)).filter((a): a is NonNullable<typeof a> => !!a);
   const side = pickProducts(products, undefined, 3).map((p) => productCard(c, p, 'side'));
   return layout(c, { title: d.title, description: d.body, canonical: `${c.url.origin}/d/${d.no}`, personas, section: 'top', ogType: 'article' }, `
@@ -294,7 +294,7 @@ export async function digestPage(c: Ctx, no: number): Promise<string | null> {
         <h1>${esc(d.title)}</h1>
         <div class="editor"><b>${esc(c.t.digests)}</b><p>${linkify(d.body)}</p></div>
       </article>
-      ${articles.length ? `<section class="related"><h2 class="cat">${esc(c.t.digestArticles)}</h2>${articles.map((a) => articleCard(c, a)).join('')}</section>` : ''}
+      ${articles.length ? `<section class="related"><h2 class="cat">${esc(c.t.digestArticles)}</h2>${articles.map((a) => linkCard(c, a)).join('')}</section>` : ''}
       <aside>${productBox(c, c.t.homePicks, side)}</aside>
     </div>`);
 }
